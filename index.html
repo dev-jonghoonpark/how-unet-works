@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How U-Net Works — 깊은 층은 “무엇”을, 얕은 층은 “어디”를 안다</title>
+<meta name="description" content="U-Net(Ronneberger, Fischer &amp; Brox, MICCAI 2015)을 따라가는 인터랙티브 교육 자료. 풀링이 잃는 것, 572→388 크기 추적기, 스킵 연결과 이어 붙이기, 브라우저에서 학습하는 세 모델 비교, 겹쳐 자르기, 가중치 지도, 탄성 변형, 확산 모델과의 관계.">
+<style>
+:root{
+  color-scheme: light;
+  --surface-1:#fcfcfb;
+  --page:#f9f9f7;
+  --text-primary:#0b0b0b;
+  --text-secondary:#52514e;
+  --muted:#898781;
+  --grid:#e1e0d9;
+  --axis:#c3c2b7;
+  --border:rgba(11,11,11,0.10);
+  --s1:#2a78d6;
+  --s2:#eb6834;
+  --s3:#1baf7a;
+  --s4:#8b5cf6;
+  --s8:#e34948;
+  --warn:#fab219;
+  --good:#0ca30c;
+  --wash:rgba(42,120,214,0.08);
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --surface-1:#1a1a19;
+  --page:#0d0d0d;
+  --text-primary:#ffffff;
+  --text-secondary:#c3c2b7;
+  --muted:#898781;
+  --grid:#2c2c2a;
+  --axis:#383835;
+  --border:rgba(255,255,255,0.10);
+  --s1:#3987e5;
+  --s2:#d95926;
+  --s3:#199e70;
+  --s4:#a78bfa;
+  --s8:#e66767;
+  --warn:#fab219;
+  --good:#0ca30c;
+  --wash:rgba(57,135,229,0.14);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%; scroll-behavior:smooth}
+body{
+  margin:0; background:var(--page); color:var(--text-primary);
+  font-family:system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+  font-size:16px; line-height:1.75; letter-spacing:-0.01em;
+}
+.wrap{max-width:880px;margin:0 auto;padding:0 16px 120px}
+header.hero{padding:56px 0 28px;border-bottom:1px solid var(--border);margin-bottom:8px}
+h1{font-size:clamp(28px,5.2vw,42px);line-height:1.25;margin:0 0 12px;letter-spacing:-0.03em}
+.sub{color:var(--text-secondary);font-size:17px;margin:0}
+.kicker{font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:0 0 10px}
+h2{font-size:clamp(21px,3.4vw,27px);margin:56px 0 6px;letter-spacing:-0.02em;line-height:1.3}
+h3{font-size:18px;margin:34px 0 6px;letter-spacing:-0.015em}
+p{margin:12px 0}
+ul,ol{margin:12px 0;padding-left:22px}
+li{margin:6px 0}
+strong{font-weight:650}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.9em;background:var(--wash);padding:1px 5px;border-radius:4px}
+a{color:var(--s1)}
+.demo{background:var(--surface-1);border:1px solid var(--border);border-radius:14px;padding:18px;margin:24px 0}
+.demo h4{margin:0 0 2px;font-size:15px;color:var(--text-primary);font-weight:650}
+.demo .cap{color:var(--muted);font-size:13px;margin:0 0 14px;line-height:1.6}
+canvas{display:block;width:100%;border-radius:8px;background:var(--surface-1);touch-action:manipulation}
+.ctrls{display:flex;flex-wrap:wrap;gap:14px 22px;margin:14px 0 4px;align-items:flex-end}
+.ctrl{flex:1 1 210px;min-width:170px}
+.ctrl label{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--text-secondary);margin-bottom:4px;gap:10px}
+.ctrl label b{font-variant-numeric:tabular-nums;color:var(--text-primary);font-weight:650;font-size:13px}
+input[type=range]{width:100%;accent-color:var(--s1);height:22px;margin:0}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+button{font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:8px;cursor:pointer;
+  border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);transition:background .12s}
+button:hover{background:var(--wash)}
+button[aria-pressed=true]{background:var(--wash);border-color:var(--s1)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--text-secondary);margin:10px 0 0}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.readout{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:12px;font-size:13px;color:var(--text-secondary)}
+.readout b{display:block;font-size:19px;color:var(--text-primary);font-weight:650;line-height:1.3;letter-spacing:-0.02em;font-variant-numeric:tabular-nums}
+.eq{background:var(--surface-1);border:1px solid var(--border);border-left:3px solid var(--s1);
+  border-radius:0 10px 10px 0;padding:14px 18px;margin:18px 0;overflow-x:auto;text-align:center}
+.eq .note{display:block;font-size:12.5px;color:var(--muted);margin:6px 0 0;line-height:1.55;text-align:left}
+.tw{overflow-x:auto;margin:18px 0;border:1px solid var(--border);border-radius:12px;background:var(--surface-1)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 13px;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle}
+th{font-weight:650;font-size:12.5px;color:var(--text-secondary);background:var(--page)}
+tr:last-child td{border-bottom:none}
+td.num,th.num{font-variant-numeric:tabular-nums;text-align:right}
+td.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.note{border-left:3px solid var(--axis);padding:2px 0 2px 16px;margin:18px 0;color:var(--text-secondary);font-size:14.5px}
+.key{border:1px solid var(--border);border-left:3px solid var(--s2);background:var(--surface-1);
+  border-radius:0 10px 10px 0;padding:14px 18px;margin:20px 0}
+.key .lbl{font-size:11.5px;font-weight:700;letter-spacing:0.1em;color:var(--s2);display:block;margin-bottom:4px}
+.key p{margin:0}
+nav.toc{background:var(--surface-1);border:1px solid var(--border);border-radius:14px;padding:18px 22px;margin:26px 0}
+nav.toc ol{margin:6px 0 0;padding-left:20px;font-size:14.5px}
+nav.toc a{text-decoration:none;color:var(--text-primary)}
+nav.toc a:hover{color:var(--s1)}
+.q{border:1px solid var(--border);border-radius:10px;background:var(--surface-1);padding:16px 18px;margin:14px 0}
+.q h4{margin:0 0 8px;font-size:15px;color:var(--text-primary)}
+.q .opt{display:flex;gap:9px;align-items:flex-start;padding:7px 10px;border:1px solid var(--border);
+  border-radius:8px;margin:6px 0;cursor:pointer;font-size:14px;transition:border-color .12s}
+.q .opt:hover{border-color:var(--s1)}
+.q .opt input{margin-top:5px;accent-color:var(--s1)}
+.q .opt.correct{border-color:var(--good);background:rgba(12,163,12,0.08)}
+.q .opt.wrong{border-color:var(--s8);background:rgba(227,73,72,0.07)}
+.q .expl{display:none;font-size:13.5px;color:var(--text-secondary);border-left:3px solid var(--good);
+  padding:2px 0 2px 12px;margin-top:10px;line-height:1.65}
+.q .expl.bad{border-left-color:var(--s8)}
+.q .expl.show{display:block}
+.quiz-score{font-size:15px;font-weight:700;margin-top:14px}
+.tog{position:fixed;top:14px;right:14px;z-index:10;border-radius:999px;padding:7px 13px;
+  background:var(--surface-1);border:1px solid var(--border);font-size:12.5px}
+footer{margin-top:70px;padding-top:22px;border-top:1px solid var(--border);color:var(--muted);font-size:13px}
+footer a{color:var(--text-secondary)}
+.refs{font-size:13px;color:var(--text-secondary);line-height:1.7}
+.easy{background:var(--surface-1);border:1px solid var(--border);border-left:3px solid var(--s3);border-radius:0 14px 14px 0;padding:18px 20px;margin:24px 0}
+.easy .lbl{font-size:11.5px;font-weight:700;letter-spacing:0.1em;color:var(--s3);display:block;margin-bottom:2px}
+.easy h3{margin:0 0 8px}
+.easy ol{padding-left:20px}
+.easy .big{font-size:17px;text-align:center;margin:10px 0;font-weight:650}
+.sw{display:grid;grid-template-columns:150px 1fr 64px;gap:8px 10px;align-items:center;font-size:13px;margin-top:12px}
+.sw .bar{position:relative;height:18px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.sw .bar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.sw .bar:after{content:'';position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--axis)}
+.sw b{font-variant-numeric:tabular-nums;text-align:right}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:640px){.split{grid-template-columns:1fr}}
+.split h5{margin:4px 0 0;font-size:13px;color:var(--text-secondary);font-weight:650}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;margin:16px 0;justify-content:center}
+.flow span{border:1px solid var(--border);background:var(--surface-1);border-radius:8px;padding:5px 10px;font-weight:600}
+.flow em{color:var(--muted);font-style:normal}
+sup.fn{font-size:0.72em;line-height:0;margin-left:1px}
+sup.fn a{text-decoration:none;font-weight:700;padding:0 2px}
+.footnotes{margin-top:64px;padding-top:18px;border-top:1px solid var(--border);font-size:14.5px;color:var(--text-secondary)}
+.footnotes h2{font-size:18px;margin:0 0 10px;color:var(--text-primary)}
+.footnotes ol{padding-left:22px}
+.footnotes li:target{background:var(--wash);border-radius:8px}
+.footnotes p{margin:10px 0}
+.footnotes .tw{font-size:13.5px}
+.footnotes .back{text-decoration:none;margin-left:4px}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--wash);color:var(--s1);margin-left:6px;vertical-align:2px}
+
+@media (max-width:640px){.tog{position:absolute}}
+.ax-tp{color:var(--s1)}.ax-cp{color:var(--s4)}.ax-pp{color:var(--s2)}.ax-dp{color:var(--s3)}.ax-ep{color:var(--s8)}
+.tag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid currentColor;margin-right:4px}
+svg.fig{display:block;width:100%;height:auto;margin:6px 0}
+svg.fig text{font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;fill:var(--text-primary)}
+svg.fig .m{fill:var(--muted)}
+.gpu{cursor:pointer}
+.info{font-size:13.5px;color:var(--text-secondary);margin-top:10px;line-height:1.7;min-height:3.4em}
+.info b{color:var(--text-primary)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:9px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:none;border-radius:0;border-right:1px solid var(--border)}
+.seg button:last-child{border-right:none}
+.mini{font-size:12.5px;color:var(--muted);margin:8px 0 0}
+pre{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:14px 16px;overflow-x:auto;font-size:13px;line-height:1.6;margin:18px 0}
+#a4tb th,#a4tb td{white-space:nowrap}
+pre code{background:none;padding:0;font-size:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;border:1px solid var(--border);border-radius:6px;padding:3px 8px;background:var(--page)}
+.chip.tok{border-color:var(--s1);background:var(--wash)}
+.chip.ok{border-color:var(--good);background:rgba(12,163,12,0.08)}
+.chip.bad{border-color:var(--s8);background:rgba(227,73,72,0.07)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px;margin:8px 0}
+.row .lab{min-width:118px;color:var(--text-secondary);font-weight:600}
+.trace{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.7;background:var(--page);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:8px 0;white-space:pre-wrap}
+.trace .w{color:var(--s8)}.trace .g{color:var(--good)}.trace .m{color:var(--muted)}
+.step-box{min-height:150px}
+.stepnav{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--muted)}
+textarea,input[type=text]{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--page);color:var(--text-primary)}
+.big-out{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:650;letter-spacing:0.02em;word-break:break-all;margin:6px 0}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--text-secondary);margin-left:6px;vertical-align:1px}
+.figw{overflow-x:auto;margin:18px 0}
+.figw svg.fig{min-width:660px}
+.tw td:first-child,.tw th:first-child{min-width:104px}
+.tw td.num,.tw th.num{white-space:nowrap}
+@media (max-width:640px){.tw td:not(.num):not(:first-child){min-width:130px}}
+</style>
+</head>
+<body>
+<button class="tog" id="themeBtn" type="button">◐ 다크</button>
+<div class="wrap">
+<header class="hero">
+  <p class="kicker">이미지 분할 · Encoder–Decoder</p>
+  <h1>How U-Net Works — 깊은 층은 “무엇”을, 얕은 층은 “어디”를 안다</h1>
+  <p class="sub">사진에 무엇이 있는지 알려면 넓게 봐야 하고, 경계를 정확히 그리려면 픽셀 하나까지 봐야 합니다. U-Net은 이 둘을 어떻게 함께 해낼까요? 「U-Net: Convolutional Networks for Biomedical Image Segmentation」(Ronneberger, Fischer &amp; Brox, MICCAI 2015)을 따라가며 크기를 계산하고, 작은 U-Net을 브라우저에서 직접 학습시켜 봅니다.</p>
+</header>
+
+<div class="key">
+  <span class="lbl">먼저 답부터</span>
+  <p>이미지를 줄여 가며 넓게 본 <strong class="ax-tp">깊은 특징(무엇)</strong>을 다시 키우면서, 줄이기 전에 남겨 둔 <strong class="ax-pp">얕은 특징(어디)</strong>을 <strong>같은 해상도끼리 채널 방향으로 이어 붙입니다.</strong> 이 연결이 스킵 연결(skip connection)입니다. 둘을 어떻게 섞을지는 바로 뒤의 합성곱이 배웁니다.</p>
+</div>
+
+<div class="figw"><svg class="fig" viewBox="0 0 840 270" role="img" aria-label="왼쪽에서 해상도를 줄이며 내려가고 오른쪽에서 키우며 올라온다. 같은 높이의 왼쪽과 오른쪽을 스킵 연결이 잇는다">
+  <defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--s1)"/></marker>
+  <marker id="ar2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--s2)"/></marker></defs>
+  <g font-size="14" text-anchor="middle">
+    <rect x="30" y="20" width="170" height="46" rx="8" fill="var(--surface-1)" stroke="var(--s2)"/><text x="115" y="48">큰 해상도 · 좁은 시야</text>
+    <rect x="140" y="110" width="150" height="46" rx="8" fill="var(--surface-1)" stroke="var(--s2)"/><text x="215" y="138">중간 해상도</text>
+    <rect x="325" y="200" width="190" height="50" rx="8" fill="var(--surface-1)" stroke="var(--s1)"/><text x="420" y="221">작은 해상도 · 넓은 시야</text><text x="420" y="239" font-size="12" class="m">무엇인지 안다</text>
+    <rect x="550" y="110" width="150" height="46" rx="8" fill="var(--surface-1)" stroke="var(--s3)"/><text x="625" y="138">합치기</text>
+    <rect x="640" y="20" width="170" height="46" rx="8" fill="var(--surface-1)" stroke="var(--s3)"/><text x="725" y="48">합치기 → 픽셀별 답</text>
+  </g>
+  <g stroke="var(--s1)" stroke-width="2" fill="none" marker-end="url(#ar)"><path d="M170 68V107"/><path d="M250 158L322 214"/><path d="M517 214L590 159"/><path d="M670 108V69"/></g>
+  <g stroke="var(--s2)" stroke-width="2" fill="none" stroke-dasharray="6 4" marker-end="url(#ar2)"><path d="M202 43H637"/><path d="M292 133H547"/></g>
+  <g font-size="12"><text x="420" y="34" text-anchor="middle" style="fill:var(--s2)">스킵 연결: 어디인지 전달</text><text x="420" y="125" text-anchor="middle" style="fill:var(--s2)">스킵 연결</text>
+  <text x="182" y="92" class="m">풀링</text><text x="256" y="200" class="m">풀링</text><text x="562" y="200" class="m">up-conv</text><text x="682" y="92" class="m">up-conv</text></g>
+</svg></div>
+
+<nav class="toc">
+  <strong>학습 경로</strong>
+  <ol>
+    <li><a href="#s1">픽셀마다 답해야 하는 문제</a></li>
+    <li><a href="#s2">줄이면 무엇을 잃나</a></li>
+    <li><a href="#s3">구조: 572가 388이 되기까지</a></li>
+    <li><a href="#s4">왜 더하지 않고 이어 붙이나</a></li>
+    <li><a href="#s5">직접 학습: 스킵을 끄면 어디가 틀리나</a></li>
+    <li><a href="#s6">패딩 없는 합성곱과 겹쳐 자르기</a></li>
+    <li><a href="#s7">손실: 붙은 세포를 떼어 놓는 가중치</a></li>
+    <li><a href="#s8">탄성 변형: 30장으로 학습하기</a></li>
+    <li><a href="#s9">학습 설정과 결과</a></li>
+    <li><a href="#s10">PyTorch로 쓰면</a></li>
+    <li><a href="#s11">U-Net은 왜 확산 모델에 쓰였나</a></li>
+    <li><a href="#s12">정리</a></li>
+    <li><a href="#s13">확인 퀴즈</a></li>
+  </ol>
+</nav>
+
+<p class="note">합성곱과 채널이 낯설다면 <a href="https://dev-jonghoonpark.github.io/how-conv-work/">How Convolution Works</a>를, 더하는 방식의 스킵 연결은 <a href="https://dev-jonghoonpark.github.io/how-resnet-work/">How ResNet Works</a>를 먼저 보세요. 데모의 그림은 모두 합성한 것이며 실제 현미경 사진이 아닙니다. 데모 3은 논문의 U-Net을 축소한 신경망을 실제로 학습시키고, 나머지 데모는 식을 그대로 계산합니다.</p>
+
+<!-- 1 -->
+<h2 id="s1">1. 픽셀마다 답해야 하는 문제</h2>
+<p>이미지 분류는 사진 한 장에 답을 하나 냅니다. <strong>분할(segmentation)은 픽셀마다 답을 냅니다.</strong> “이 픽셀은 세포인가, 배경인가?”를 모든 픽셀에 묻습니다. 그래서 두 가지가 모두 필요합니다.</p>
+<ul>
+<li><strong class="ax-tp">맥락(무엇):</strong> 픽셀 하나만 봐서는 세포인지 알 수 없습니다. 주변을 넓게 봐야 합니다.</li>
+<li><strong class="ax-pp">위치(어디):</strong> 경계가 어느 픽셀을 지나는지 정확해야 합니다.</li>
+</ul>
+<p>U-Net 이전에 이 분야를 이끈 방법은 Ciresan 외(2012)의 <strong>슬라이딩 윈도</strong>입니다. 픽셀마다 그 주변을 조각(patch)으로 잘라 분류기에 넣고 가운데 픽셀의 답을 얻습니다. 논문은 두 가지 약점을 꼽습니다.</p>
+<ol>
+<li><strong>느립니다.</strong> 조각마다 신경망을 따로 돌리는데, 이웃한 조각은 대부분 겹치므로 같은 계산을 되풀이합니다.</li>
+<li><strong>맥락과 위치 중 하나를 양보해야 합니다.</strong> 조각을 키우면 풀링을 더 많이 해야 해서 위치가 부정확해지고, 줄이면 맥락을 조금밖에 못 봅니다.</li>
+</ol>
+<p>Long 외의 <strong>완전 합성곱 신경망(FCN)</strong>은 이미지를 한 번에 처리하고, 작아진 특징 맵을 다시 키우면서 얕은 층의 정보를 합쳤습니다. U-Net은 이 방식을 이어받아 <strong>키우는 쪽에도 채널을 많이 두었습니다.</strong> 그러면 맥락이 높은 해상도까지 전달됩니다. 그 결과 줄이는 쪽과 키우는 쪽이 거의 대칭인 U자 모양이 됩니다.</p>
+
+<!-- 2 -->
+<h2 id="s2">2. 줄이면 무엇을 잃나</h2>
+<p>2×2 맥스 풀링은 네 칸 중 가장 큰 값 하나만 남깁니다. 해상도가 절반이 되므로 그다음 3×3 합성곱은 원본에서 두 배 넓은 영역을 봅니다. 대신 <strong>그 값이 네 칸 중 어디에 있었는지</strong>는 남지 않습니다.</p>
+<p>풀링을 k번 하면 한 칸이 원본의 2<sup>k</sup> × 2<sup>k</sup> 픽셀을 맡습니다. 칸마다 답을 하나만 낼 수 있다면, 아무리 잘해도 얼마나 정확할까요?</p>
+<div class="demo">
+  <h4>데모 1 · 칸마다 답이 하나뿐이라면</h4>
+  <p class="cap">64×64 정답을 2^k × 2^k 블록으로 나누고 블록마다 더 많은 쪽으로 답합니다(동점이면 세포). 블록마다 답이 하나일 때 픽셀 정확도를 가장 높이는 방법입니다.</p>
+  <div class="ctrls"><div class="ctrl"><label>풀링 횟수 k <b id="d1kV">3</b></label><input type="range" id="d1k" min="0" max="4" step="1" value="3"></div></div>
+  <canvas id="cv1" height="250"></canvas>
+  <div class="legend"><span><i style="background:var(--s1)"></i>세포</span><span><i style="background:var(--s8)"></i>틀린 픽셀</span></div>
+  <div class="readout"><div>한 칸이 맡는 영역<b id="d1b">—</b></div><div>IoU<b id="d1i">—</b></div><div>틀린 픽셀<b id="d1e">—</b></div></div>
+</div>
+<p>틀린 픽셀은 <strong>경계와 세포 사이의 좁은 틈</strong>에 몰립니다. 세포가 어디쯤 있는지는 그대로지만 윤곽이 뭉개집니다.</p>
+<p class="note"><strong>실제 신경망의 한계는 아닙니다.</strong> 실제 특징 맵은 칸마다 채널이 수백 개라서 칸 안의 위치도 일부 담을 수 있습니다. 5절에서 스킵을 끈 모델이 데모 1처럼 뭉개지지 않는 이유입니다. 다만 위치를 좁은 통로에 억지로 담았다가 다시 풀어내야 합니다. 스킵 연결은 그 부담을 없앱니다.</p>
+<p class="eq">IoU = (예측과 정답이 겹친 픽셀 수) ÷ (예측 또는 정답에 속한 픽셀 수)<span class="note">0이면 전혀 겹치지 않고 1이면 완전히 같습니다. 분할에서 가장 흔히 쓰는 점수입니다.</span></p>
+
+<!-- 3 -->
+<h2 id="s3">3. 구조: 572가 388이 되기까지</h2>
+<p>논문의 그림 1을 규칙으로 적으면 다음과 같습니다.</p>
+<ul>
+<li><strong>수축 경로(왼쪽):</strong> [3×3 합성곱 + ReLU] 두 번 → 2×2 맥스 풀링. 한 단계 내려갈 때마다 <strong>채널이 두 배</strong>가 됩니다(64 → 128 → 256 → 512 → 1024).</li>
+<li><strong>확장 경로(오른쪽):</strong> 2×2 up-conv로 해상도는 두 배, <strong>채널은 절반</strong> → 왼쪽의 특징 맵을 가운데만 잘라(crop) 이어 붙이기 → [3×3 합성곱 + ReLU] 두 번.</li>
+<li><strong>마지막:</strong> 1×1 합성곱이 픽셀마다 64개 값을 클래스 수만큼의 점수로 바꿉니다.</li>
+</ul>
+<p>3×3 합성곱에 <strong>패딩이 없어서</strong> 한 번 지날 때마다 가로세로가 2씩 줄어듭니다. 그래서 왼쪽 특징 맵이 오른쪽보다 크고, 가장자리를 잘라야 크기가 맞습니다.</p>
+<div class="demo">
+  <h4>데모 2 · 크기 추적기</h4>
+  <p class="cap">입력 크기를 바꿔 보세요. 상자를 누르면 그 단계의 계산을 보여 줍니다. 풀링에 들어가는 크기가 홀수이면 멈춥니다.</p>
+  <div class="seg" id="d2pad"><button type="button" data-v="0" aria-pressed="true">패딩 없음 (논문)</button><button type="button" data-v="1" aria-pressed="false">패딩 1 (요즘 흔한 구현)</button></div>
+  <div class="ctrls"><div class="ctrl"><label>입력 한 변 <b id="d2nV">572</b></label><input type="range" id="d2n" min="188" max="700" step="4" value="572"></div></div>
+  <div class="figw" style="margin:10px 0"><svg class="fig" id="d2svg" viewBox="0 0 840 400" role="img" aria-label="U-Net 각 단계의 해상도와 채널 수"></svg></div>
+  <div class="info" id="d2info" aria-live="polite"></div>
+  <div class="readout"><div>출력 한 변<b id="d2o">—</b></div><div>입력 − 출력<b id="d2m">—</b></div></div>
+</div>
+<div class="eq">입력 = 16m + 60 &nbsp;→&nbsp; 출력 = 16m − 124 &nbsp;&nbsp;(m ≥ 8)<span class="note">m은 맨 아래 단계에 들어가는 한 변입니다. 논문은 m = 32여서 572 → 388입니다. 가능한 입력은 188, 204, …, 572, 588처럼 16 간격이고, 줄어드는 크기는 <strong>항상 184</strong>(한쪽에 92씩)입니다. 패딩 1을 쓰면 입력과 출력이 같고, 입력은 16의 배수여야 합니다.</span></div>
+<h3>23층, 약 3,100만 개</h3>
+<p>3×3 합성곱 18개(단계마다 2개 × 9), up-conv 4개, 1×1 합성곱 1개를 더하면 논문이 말한 <strong>23층</strong>입니다. 입력 채널 1개, 클래스 2개일 때 파라미터는 편향까지 세어 <strong>31,030,658개</strong>입니다.</p>
+<div class="tw"><table>
+<tr><th>부분</th><th class="num">파라미터</th><th class="num">비율</th></tr>
+<tr><td>수축 경로와 맨 아래</td><td class="num">18,842,048</td><td class="num">60.7%</td></tr>
+<tr><td>&nbsp;&nbsp;└ 그중 맨 아래 합성곱 2개</td><td class="num">14,157,824</td><td class="num">45.6%</td></tr>
+<tr><td>up-conv 4개</td><td class="num">2,786,240</td><td class="num">9.0%</td></tr>
+<tr><td>확장 경로의 3×3 합성곱</td><td class="num">9,402,240</td><td class="num">30.3%</td></tr>
+<tr><td>1×1 합성곱</td><td class="num">130</td><td class="num">0.0%</td></tr>
+</table></div>
+<p>맨 아래 합성곱 두 개가 전체의 절반에 가깝습니다. 합성곱의 파라미터 수는 <strong>해상도와 상관없이</strong> 입력 채널 수 × 출력 채널 수에 비례하기 때문입니다. 완전 연결층이 없어서 같은 가중치를 다른 크기의 이미지에도 쓸 수 있습니다.</p>
+<h3>얼마나 넓게 보나</h3>
+<div class="tw"><table>
+<tr><th>수축 경로의 단계 (합성곱 2개를 지난 뒤)</th><th class="num">채널</th><th class="num">한 칸의 간격</th><th class="num">수용 영역</th></tr>
+<tr><td>1단계</td><td class="num">64</td><td class="num">1 px</td><td class="num">5 × 5</td></tr>
+<tr><td>2단계</td><td class="num">128</td><td class="num">2 px</td><td class="num">14 × 14</td></tr>
+<tr><td>3단계</td><td class="num">256</td><td class="num">4 px</td><td class="num">32 × 32</td></tr>
+<tr><td>4단계</td><td class="num">512</td><td class="num">8 px</td><td class="num">68 × 68</td></tr>
+<tr><td>맨 아래</td><td class="num">1024</td><td class="num">16 px</td><td class="num">140 × 140</td></tr>
+</table></div>
+<p>1단계는 5×5만 보지만 픽셀 하나까지 구분하고, 맨 아래는 140×140을 보지만 간격이 16픽셀입니다. 확장 경로의 합성곱까지 지나면 출력 픽셀 하나가 보는 영역은 한 변 <strong>188픽셀 또는 204픽셀</strong>입니다. 풀링 격자에서 그 픽셀이 놓인 위치에 따라 달라집니다.</p>
+<p class="note"><strong>up-conv란?</strong> 논문은 “업샘플링한 뒤 2×2 합성곱”이라고 설명합니다. 크기가 28에서 정확히 56으로 두 배가 되므로, 보통 <strong>커널 2, 스트라이드 2인 전치 합성곱</strong>으로 구현합니다. 입력 한 칸이 겹치지 않는 2×2 칸이 됩니다.</p>
+
+<!-- 4 -->
+<h2 id="s4">4. 왜 더하지 않고 이어 붙이나</h2>
+<p>스킵 연결은 ResNet에도 있지만 ResNet은 <strong>더하고</strong> U-Net은 <strong>이어 붙입니다(concat).</strong> 어떤 픽셀에서 깊은 특징 a와 얕은 특징 b가 다음과 같다고 합시다.</p>
+<div class="tw"><table>
+<tr><th></th><th>깊은 특징 a</th><th>얕은 특징 b</th><th>더하기 a + b</th><th>이어 붙이기 [a, b]</th></tr>
+<tr><td>픽셀 ①</td><td class="mono">(0.9, 0.2)</td><td class="mono">(0.1, 0.8)</td><td class="mono">(1.0, 1.0)</td><td class="mono">(0.9, 0.2, 0.1, 0.8)</td></tr>
+<tr><td>픽셀 ②</td><td class="mono">(0.5, 0.5)</td><td class="mono">(0.5, 0.5)</td><td class="mono">(1.0, 1.0)</td><td class="mono">(0.5, 0.5, 0.5, 0.5)</td></tr>
+</table></div>
+<p>더하면 두 픽셀이 똑같아지고, 어느 쪽에서 온 값인지 알 수 없습니다. 이어 붙이면 둘 다 남습니다. 바로 뒤의 합성곱은 두 묶음에 서로 다른 가중치를 곱합니다.</p>
+<div class="eq">합성곱([a, b]) = W<sub>a</sub> ∗ a + W<sub>b</sub> ∗ b + 편향<span class="note">W<sub>a</sub> = W<sub>b</sub>이면 더한 뒤 합성곱을 한 것과 같습니다. 즉 이어 붙이기는 <strong>더하기를 포함하는 더 일반적인 방법</strong>입니다. 그 대신 이 합성곱의 입력 채널이 두 배가 되어 가중치도 두 배로 늘어납니다.</span></div>
+<div class="tw"><table>
+<tr><th></th><th>합치는 방법</th><th>무엇과 무엇을</th><th>주된 목적</th></tr>
+<tr><td>ResNet</td><td>더하기</td><td>블록의 입력과 출력</td><td>깊은 신경망을 학습하기 쉽게</td></tr>
+<tr><td>FCN</td><td>더하기</td><td>층마다 예측한 클래스 점수</td><td>거친 예측을 세밀하게</td></tr>
+<tr><td><strong>U-Net</strong></td><td><strong>이어 붙이기</strong></td><td>같은 단계의 왼쪽과 오른쪽 특징 맵</td><td>맥락에 정확한 위치를 더하기</td></tr>
+</table></div>
+<p class="note">더하는 U-Net이 작동하지 않는다는 뜻은 아닙니다. 채널 수를 맞춰 더하는 변형도 많이 쓰이고 메모리를 덜 씁니다.</p>
+
+<!-- 5 -->
+<h2 id="s5">5. 직접 학습: 스킵을 끄면 어디가 틀리나</h2>
+<p>맥락과 위치가 <strong>둘 다</strong> 필요한 과제를 만들었습니다. 모양이 울퉁불퉁한 세포가 2~3개 있고, 일부는 가운데에 어두운 점이 있습니다. <strong>점이 있는 세포만, 세포 전체를 칠해야 합니다.</strong></p>
+<ul>
+<li><strong class="ax-tp">맥락:</strong> 세포 가장자리의 픽셀은 몇 픽셀 떨어진 가운데에 점이 있는지 알아야 합니다.</li>
+<li><strong class="ax-pp">위치:</strong> 세포마다 윤곽이 달라서 경계를 외울 수 없습니다.</li>
+</ul>
+<div class="demo">
+  <h4>데모 3 · 세 모델을 동시에 학습시키기</h4>
+  <p class="cap">32×32 그림을 매번 새로 만들어 학습합니다(배치 4, Adam, 학습률 0.003, 600스텝). 아래 그림과 점수에는 학습에 쓰지 않은 그림 32장을 씁니다. 모델마다 Web Worker에서 따로 돌며, 걸리는 시간은 기기에 따라 다릅니다.</p>
+  <canvas id="cv3" height="400"></canvas>
+  <div class="legend"><span><i style="background:var(--s1)"></i>맞게 칠한 픽셀</span><span><i style="background:var(--s8)"></i>잘못 칠한 픽셀</span><span><i style="background:var(--warn)"></i>놓친 픽셀</span></div>
+  <canvas id="cv3b" height="200" style="margin-top:12px"></canvas>
+  <div class="legend"><span><i style="background:var(--s1)"></i>U-Net</span><span><i style="background:var(--s2)"></i>스킵 없음</span><span><i style="background:var(--s3)"></i>풀링 없음</span></div>
+  <p class="mini">그래프의 세로축은 평가용 그림 32장의 IoU입니다. 25스텝마다 잽니다.</p>
+  <div class="tw"><table>
+    <tr><th>모델</th><th class="num">스텝</th><th class="num">IoU</th><th class="num">경계 오류</th><th class="num">안쪽 오류</th></tr>
+    <tr><td>U-Net</td><td class="num" id="m0s">0</td><td class="num" id="m0i">—</td><td class="num" id="m0b">—</td><td class="num" id="m0n">—</td></tr>
+    <tr><td>스킵 없음</td><td class="num" id="m1s">0</td><td class="num" id="m1i">—</td><td class="num" id="m1b">—</td><td class="num" id="m1n">—</td></tr>
+    <tr><td>풀링 없음</td><td class="num" id="m2s">0</td><td class="num" id="m2i">—</td><td class="num" id="m2b">—</td><td class="num" id="m2n">—</td></tr>
+  </table></div>
+  <p class="mini">경계 오류: 세포와 배경이 맞닿은 자리의 픽셀 중 틀린 비율(점이 없는 세포도 포함). 안쪽 오류: 경계가 아닌 세포 픽셀 중 틀린 비율.</p>
+  <div class="btns"><button id="d3run" type="button">▶ 학습 시작</button><button id="d3reset" type="button">다른 초기값으로 다시</button></div>
+</div>
+<div class="tw"><table>
+<tr><th>모델</th><th>구조</th><th class="num">파라미터</th><th class="num">합성곱의 곱셈 수</th></tr>
+<tr><td>U-Net</td><td>32 → 16 → 8 → 16 → 32, 채널 8·16·32·16·8</td><td class="num">14,561</td><td class="num">약 420만</td></tr>
+<tr><td>스킵 없음</td><td>같은 구조와 초기값. 스킵이 들어올 자리에 0을 넣음</td><td class="num">14,561<br>(2,880개는 쓰이지 않음)</td><td class="num">약 420만</td></tr>
+<tr><td>풀링 없음</td><td>32×32에서 3×3 합성곱 3개, 채널 16</td><td class="num">4,817</td><td class="num">약 487만</td></tr>
+</table></div>
+<p class="mini">곱셈 수는 그림 한 장의 순전파에서 3×3 합성곱만 센 값입니다. 축소판은 단계마다 3×3 합성곱이 하나이고, 패딩 1을 쓰며, up-conv 대신 값을 2×2로 복사합니다. 패딩을 써서 잘라낼 필요가 없습니다.</p>
+<p>세 모델이 <strong>틀리는 곳이 서로 다릅니다.</strong> 같은 코드를 따로 돌려 본 결과는 다음과 같습니다(초기값 2개, 600스텝, 평가용 그림 64장).</p>
+<div class="tw"><table>
+<tr><th>모델</th><th class="num">IoU</th><th class="num">경계 오류</th><th class="num">안쪽 오류</th><th>주로 틀리는 곳</th></tr>
+<tr><td>U-Net</td><td class="num">0.992 / 0.992</td><td class="num">0.5% / 0.5%</td><td class="num">0.0% / 0.1%</td><td>거의 없음</td></tr>
+<tr><td>스킵 없음</td><td class="num">0.919 / 0.906</td><td class="num">5.7% / 6.5%</td><td class="num">0.1% / 0.1%</td><td><strong class="ax-pp">경계</strong> — 어느 세포인지는 맞힘</td></tr>
+<tr><td>풀링 없음</td><td class="num">0.707 / 0.703</td><td class="num">17.0% / 17.8%</td><td class="num">14.8% / 16.8%</td><td><strong class="ax-tp">세포 전체</strong> — 점이 있는지 모름</td></tr>
+</table></div>
+<ul>
+<li><strong>스킵이 없으면</strong> 안쪽은 거의 다 맞히지만 윤곽이 뭉개집니다. 무엇인지는 알지만 어디까지인지 모릅니다.</li>
+<li><strong>풀링이 없으면</strong> 7×7만 보므로 세포 가장자리에서 가운데의 점이 보이지 않습니다. 점이 있는 세포와 없는 세포의 가장자리를 구별하지 못해 경계 오류도 높습니다.</li>
+<li><strong>U-Net은</strong> 둘 다 해냅니다. 맨 아래 특징은 18×18을 보고(확장 경로를 지나며 더 넓어집니다), 스킵이 원래 해상도의 윤곽을 전달합니다.</li>
+</ul>
+<p class="note"><strong>이 실험이 말하지 않는 것:</strong> 풀링 없이도 층을 더 쌓으면 넓게 볼 수 있습니다. 다만 모든 층을 원래 해상도로 계산해야 합니다. 풀링 없는 모델은 곱셈 수를 비슷하게 맞춰서 파라미터가 더 적습니다. 학습 도중에는 점수가 잠깐 떨어지기도 합니다. 배치가 작고 학습률이 비교적 크면 흔히 생기는 일입니다. 실제 데이터에서 차이의 크기는 과제에 따라 다릅니다. 풀링 없이 시야를 넓히는 다른 방법은 <a href="https://dev-jonghoonpark.github.io/how-dilated-conv-works/">How Dilated Convolution Works</a>에서 다룹니다.</p>
+
+<!-- 6 -->
+<h2 id="s6">6. 패딩 없는 합성곱과 겹쳐 자르기</h2>
+<p>패딩으로 0을 채우면 가장자리의 출력은 실제로 없는 픽셀을 보고 계산됩니다. 논문은 패딩을 쓰지 않고, <strong>필요한 입력이 모두 있는 픽셀만</strong> 출력합니다. 그러면 큰 이미지를 잘라서 처리해도 이음매가 생기지 않습니다. 이것이 <strong>겹쳐 자르기(overlap-tile)</strong> 전략입니다.</p>
+<ul>
+<li>출력할 영역(노란색)보다 한쪽에 92픽셀씩 넓은 입력(파란색)을 넣습니다.</li>
+<li>이미지 밖으로 나간 부분은 <strong>거울처럼 뒤집어</strong> 채웁니다.</li>
+<li>GPU 메모리에 다 들어가지 않는 큰 이미지도 타일로 나눠 처리할 수 있습니다.</li>
+</ul>
+<div class="demo">
+  <h4>데모 4 · 512×512 이미지를 타일로 나누기</h4>
+  <p class="cap">점선 안이 실제 이미지이고, 바깥은 거울처럼 뒤집어 채운 부분입니다. 마지막 타일은 이미지 안에 들어오도록 당기므로 이웃 타일과 출력이 겹칠 수 있습니다.</p>
+  <canvas id="cv4" height="420"></canvas>
+  <div class="ctrls"><div class="ctrl"><label>입력 타일 한 변 <b id="d4nV">572</b></label><input type="range" id="d4n" min="188" max="572" step="16" value="572"></div>
+  <div class="ctrl"><label>타일 번호 <b id="d4tV">1</b></label><input type="range" id="d4t" min="1" max="4" step="1" value="1"></div></div>
+  <div class="legend"><span><i style="background:var(--s1)"></i>입력 영역</span><span><i style="background:var(--warn)"></i>출력 영역</span></div>
+  <div class="readout"><div>출력 타일 한 변<b id="d4o">—</b></div><div>필요한 타일 수<b id="d4c">—</b></div><div>넣은 픽셀 ÷ 이미지 픽셀<b id="d4r">—</b></div></div>
+</div>
+<p>입력이 572이면 타일 4개로 끝나고, 넣은 픽셀은 이미지의 5배입니다. 입력을 188로 줄이면 출력은 4×4뿐이라 타일이 16,384개 필요하고, 넣은 픽셀은 약 2,209배가 됩니다. <strong>1절에서 본 슬라이딩 윈도가 느린 이유</strong>가 이것입니다. 그래서 논문은 배치를 키우는 대신 타일을 키우고 <strong>배치 크기를 1</strong>로 했습니다.</p>
+<p class="note">요즘은 패딩 1을 써서 입력과 출력 크기를 같게 만드는 구현이 흔합니다. 간편하지만 큰 이미지를 타일로 나누면 타일 가장자리의 예측이 나빠질 수 있어, 타일을 겹쳐 예측한 뒤 가운데를 더 믿도록 평균 내기도 합니다.</p>
+
+<!-- 7 -->
+<h2 id="s7">7. 손실: 붙은 세포를 떼어 놓는 가중치</h2>
+<p>픽셀마다 소프트맥스로 클래스 확률을 구하고, 정답 클래스의 확률로 교차 엔트로피를 계산합니다. 여기에 <strong>픽셀마다 다른 가중치 w(x)</strong>를 곱합니다.</p>
+<div class="eq">E = − ∑<sub>x∈Ω</sub> w(x) · log p<sub>ℓ(x)</sub>(x)<span class="note">식 (1). ℓ(x)는 픽셀 x의 정답 클래스입니다. arXiv 논문에는 <strong>맨 앞의 음수 부호가 없습니다.</strong> 최소화할 손실로 쓰려면 부호가 필요해서 여기서는 붙였습니다.</span></div>
+<p>붙어 있는 두 세포 사이의 틈은 몇 픽셀뿐이라, 이 픽셀을 모두 틀려도 전체 손실은 거의 늘지 않습니다. 하지만 틈을 놓치면 <strong>세포 두 개가 하나로 합쳐집니다.</strong> 그래서 논문은 맞닿은 세포 사이에 배경으로 된 틈을 만들고, 그 틈에 큰 가중치를 줍니다.</p>
+<div class="eq">w(x) = w<sub>c</sub>(x) + w<sub>0</sub> · exp( −(d<sub>1</sub>(x) + d<sub>2</sub>(x))² / 2σ² )<span class="note">식 (2). w<sub>c</sub>는 클래스 빈도를 맞추는 가중치이고, d<sub>1</sub>과 d<sub>2</sub>는 <strong>가장 가까운 세포와 두 번째로 가까운 세포</strong>의 경계까지의 거리입니다. 논문은 w<sub>0</sub> = 10, σ ≈ 5픽셀을 썼습니다.</span></div>
+<p>핵심은 <strong>두 거리의 합</strong>입니다. 세포 하나에만 가까운 픽셀은 d<sub>2</sub>가 커서 가중치가 커지지 않습니다. <strong>두 세포에 모두 가까운 픽셀</strong>, 즉 좁은 틈에서만 커집니다.</p>
+<div class="demo">
+  <h4>데모 5 · 가중치 지도</h4>
+  <p class="cap">둘째 항의 효과만 보도록 w_c는 모든 픽셀에서 1로 두고, 둘째 항은 흔한 구현처럼 배경 픽셀에만 더합니다. 흐린 원이 세포이고, 배경의 색이 진할수록 가중치가 큽니다(색은 1~21 기준으로 고정).</p>
+  <canvas id="cv5" height="260"></canvas>
+  <div class="ctrls"><div class="ctrl"><label>왼쪽 두 세포의 틈 <b id="d5gV">2 px</b></label><input type="range" id="d5g" min="1" max="20" step="1" value="2"></div>
+  <div class="ctrl"><label>w₀ <b id="d5wV">10</b></label><input type="range" id="d5w" min="0" max="20" step="1" value="10"></div>
+  <div class="ctrl"><label>σ <b id="d5sV">5 px</b></label><input type="range" id="d5s" min="1" max="10" step="1" value="5"></div></div>
+  <canvas id="cv5b" height="180"></canvas>
+  <p class="mini">가로축은 d₁ + d₂(픽셀), 세로축은 가중치 w입니다. 점선은 왼쪽 두 세포의 틈 한가운데로, 이곳에서는 d₁ + d₂가 틈의 폭과 같습니다.</p>
+  <div class="readout"><div>틈 한가운데의 가중치<b id="d5o">—</b></div></div>
+</div>
+<p>틈이 2픽셀이면 w = 1 + 10 · exp(−2²/50) = <strong>10.23</strong>입니다. 이 픽셀 하나를 틀리면 세포에서 멀리 떨어진 배경(w ≈ 1) 픽셀을 틀릴 때보다 약 10배 손해입니다. 틈이 20픽셀이면 1.00으로, 다른 배경과 차이가 거의 없습니다. 가중치 지도는 정답만 있으면 계산할 수 있어서 학습 전에 미리 만들어 둡니다.</p>
+
+<!-- 8 -->
+<h2 id="s8">8. 탄성 변형: 30장으로 학습하기</h2>
+<p>전자현미경 과제의 학습 이미지는 <strong>30장</strong>, 세포 추적 과제는 35장(일부만 라벨링)과 20장입니다. 이렇게 적은 데이터로 학습하려고 논문은 데이터 증강에 크게 의존합니다. 현미경 사진에서 필요한 성질로는 이동·회전에 대한 불변성과, 변형·밝기 변화에 대한 강건함을 꼽습니다. 그중에서도 <strong>무작위 탄성 변형이 핵심으로 보인다</strong>고 말합니다. 실제 조직도 늘어나고 휘기 때문입니다.</p>
+<ol>
+<li>성긴 <strong>3×3 격자</strong>의 점마다 이동량을 표준편차 <strong>10픽셀</strong>인 정규분포에서 뽑습니다.</li>
+<li>픽셀마다의 이동량은 격자 값을 <strong>바이큐빅 보간</strong>해서 구합니다.</li>
+<li><strong>이미지와 정답에 같은 변형</strong>을 적용합니다.</li>
+</ol>
+<div class="demo">
+  <h4>데모 6 · 이미지와 정답을 함께 휘기</h4>
+  <p class="cap">128×128 합성 그림을 512×512로 보고 변형합니다. 논문에 보간의 세부 방식은 없어서 Catmull–Rom 스플라인을 쓰고, 격자의 양 끝은 직선으로 연장했습니다. 이미지는 선형 보간, 정답은 가장 가까운 픽셀 값을 씁니다.</p>
+  <canvas id="cv6" height="300"></canvas>
+  <div class="ctrls"><div class="ctrl"><label>이동량의 표준편차 <b id="d6sV">10 px</b></label><input type="range" id="d6s" min="0" max="40" step="2" value="10"></div></div>
+  <div class="btns"><button id="d6new" type="button">다른 변형 뽑기</button></div>
+  <div class="readout"><div>가장 큰 격자점 이동량<b id="d6m">—</b></div></div>
+</div>
+<p>σ = 10에서는 자연스럽게 휘지만 값을 키우면 형태가 심하게 일그러집니다. 증강은 <strong>실제로 생길 만한 변화</strong>일 때 도움이 됩니다. 논문은 수축 경로 끝의 드롭아웃도 암묵적인 데이터 증강 역할을 한다고 설명합니다.</p>
+<p class="note">정답은 클래스 번호이므로 섞으면 안 됩니다. 세포(1)와 막(0)의 중간값 0.5는 어떤 클래스도 아니기 때문입니다. 그래서 정답에는 보통 최근접 보간을 씁니다.</p>
+
+<!-- 9 -->
+<h2 id="s9">9. 학습 설정과 결과</h2>
+<div class="tw"><table>
+<tr><th>항목</th><th>논문의 설정</th><th>이유</th></tr>
+<tr><td>최적화</td><td>SGD (Caffe)</td><td>—</td></tr>
+<tr><td>배치 크기</td><td>1 (큰 타일 하나)</td><td>패딩이 없어 버려지는 테두리의 비중을 줄이고 GPU 메모리를 최대한 쓰려고</td></tr>
+<tr><td>모멘텀</td><td>0.99</td><td>배치가 1이므로 이전 샘플 여러 개가 갱신에 영향을 주도록</td></tr>
+<tr><td>초기화</td><td>표준편차 √(2/N)인 정규분포</td><td>특징 맵마다 분산이 1에 가깝도록. 이전 층이 64채널이고 3×3이면 N = 9 · 64 = 576, 표준편차 ≈ 0.059</td></tr>
+<tr><td>학습 시간</td><td>10시간 (NVIDIA Titan, 6 GB)</td><td>—</td></tr>
+</table></div>
+<p>원 논문에는 배치 정규화가 없습니다. 지금의 U-Net 구현에 흔히 들어 있는 정규화 층은 나중에 추가된 것입니다.</p>
+<h3>전자현미경 분할 (ISBI EM, 2015년 3월 6일 순위)</h3>
+<p>세 값 모두 낮을수록 좋습니다. 순위는 warping error 기준입니다.</p>
+<div class="tw"><table>
+<tr><th>순위</th><th>팀</th><th class="num">Warping error</th><th class="num">Rand error</th><th class="num">Pixel error</th></tr>
+<tr><td>—</td><td>사람</td><td class="num">0.000005</td><td class="num">0.0021</td><td class="num">0.0010</td></tr>
+<tr><td>1</td><td><strong>U-Net</strong></td><td class="num"><strong>0.000353</strong></td><td class="num">0.0382</td><td class="num">0.0611</td></tr>
+<tr><td>2</td><td>DIVE-SCI</td><td class="num">0.000355</td><td class="num">0.0305</td><td class="num">0.0584</td></tr>
+<tr><td>3</td><td>IDSIA (Ciresan 외)</td><td class="num">0.000420</td><td class="num">0.0504</td><td class="num">0.0613</td></tr>
+<tr><td>10</td><td>IDSIA-SCI</td><td class="num">0.000653</td><td class="num"><strong>0.0189</strong></td><td class="num">0.1027</td></tr>
+</table></div>
+<p><strong>모든 지표에서 1위는 아닙니다.</strong> Rand error는 DIVE-SCI와 IDSIA-SCI가 더 낮습니다. 논문은 Rand error가 더 낮은 방법들이 이 데이터에 특화된 후처리를 썼다고 설명합니다. U-Net은 별도의 전처리나 후처리 없이, 입력을 회전한 7가지 버전의 예측을 평균 냈습니다. 표는 논문의 표 1에서 4위(DIVE)를 뺀 것입니다.</p>
+<h3>세포 추적 챌린지 2015 (분할 IoU)</h3>
+<div class="tw"><table>
+<tr><th>데이터</th><th class="num">학습 이미지</th><th class="num">U-Net</th><th class="num">2015년 2위</th></tr>
+<tr><td>PhC-U373 (위상차 현미경)</td><td class="num">35장 (일부만 라벨링)</td><td class="num"><strong>0.9203</strong></td><td class="num">0.83</td></tr>
+<tr><td>DIC-HeLa (미분 간섭 대비 현미경)</td><td class="num">20장</td><td class="num"><strong>0.7756</strong></td><td class="num">0.46</td></tr>
+</table></div>
+
+<!-- 10 -->
+<h2 id="s10">10. PyTorch로 쓰면</h2>
+<p>그림 1의 구조를 그대로 옮긴 코드입니다. PyTorch 2.14에서 실행해 파라미터 수와 출력 크기를 확인했습니다. 드롭아웃과 √(2/N) 초기화는 뺐습니다.</p>
+<pre><code>import torch
+import torch.nn as nn
+
+def double_conv(i, o):
+    return nn.Sequential(nn.Conv2d(i, o, 3), nn.ReLU(),
+                         nn.Conv2d(o, o, 3), nn.ReLU())
+
+class UNet(nn.Module):
+    def __init__(self, in_ch=1, n_class=2, ch=(64, 128, 256, 512, 1024)):
+        super().__init__()
+        self.down = nn.ModuleList(double_conv(i, o) for i, o in zip((in_ch, *ch[:-1]), ch))
+        self.up = nn.ModuleList(nn.ConvTranspose2d(i, o, 2, stride=2)
+                                for i, o in zip(ch[:0:-1], ch[-2::-1]))
+        self.dec = nn.ModuleList(double_conv(i, o)
+                                 for i, o in zip(ch[:0:-1], ch[-2::-1]))
+        self.head = nn.Conv2d(ch[0], n_class, 1)
+
+    def forward(self, x):
+        skips = []
+        for i, block in enumerate(self.down):
+            x = block(x)
+            if i &lt; len(self.down) - 1:
+                skips.append(x)
+                x = nn.functional.max_pool2d(x, 2)
+        for up, dec in zip(self.up, self.dec):
+            x = up(x)
+            s = skips.pop()
+            m = (s.shape[-1] - x.shape[-1]) // 2
+            s = s[..., m:m + x.shape[-2], m:m + x.shape[-1]]
+            x = dec(torch.cat([s, x], dim=1))
+        return self.head(x)
+
+net = UNet()
+print(sum(p.numel() for p in net.parameters()))   # 31030658
+print(net(torch.zeros(1, 1, 572, 572)).shape)     # torch.Size([1, 2, 388, 388])</code></pre>
+<p>forward에서 U-Net다운 부분은 두 곳입니다. <code>skips.append(x)</code>가 풀링 <strong>전</strong>의 특징을 저장하고, <code>torch.cat([s, x], dim=1)</code>이 채널 방향으로 이어 붙입니다. <code>pop()</code>은 마지막에 저장한 것부터 꺼내므로 같은 단계끼리 짝이 맞습니다.</p>
+
+<!-- 11 -->
+<h2 id="s11">11. U-Net은 왜 확산 모델에 쓰였나</h2>
+<p><a href="https://dev-jonghoonpark.github.io/how-ddpm-works/">DDPM</a>과 <a href="https://dev-jonghoonpark.github.io/how-stable-diffusion-works/">Stable Diffusion</a>(v1)의 신경망도 U-Net입니다. 세포 분할과 노이즈 예측은 전혀 다른 문제 같지만, 신경망에 필요한 것은 비슷합니다.</p>
+<ul>
+<li><strong>입력과 출력의 가로세로 크기가 같습니다.</strong> 픽셀(또는 잠재 공간의 칸)마다 섞인 노이즈를 맞혀야 합니다.</li>
+<li><strong class="ax-pp">위치:</strong> 노이즈는 칸마다 독립이라 이웃을 보고 짐작할 수 없습니다. 입력의 세밀한 값이 출력까지 전달되어야 하고, 스킵 연결이 그 길이 됩니다.</li>
+<li><strong class="ax-tp">맥락:</strong> 노이즈와 그림을 구분하려면 무엇을 그린 그림인지 알아야 합니다. 이때는 넓게 보는 깊은 층이 필요합니다.</li>
+</ul>
+<div class="tw"><table>
+<tr><th></th><th>U-Net (2015)</th><th>DDPM (CIFAR-10)</th><th>Stable Diffusion v1</th></tr>
+<tr><td>입력 → 출력</td><td>1×572×572 → 2×388×388</td><td>3×32×32 → 3×32×32</td><td>4×64×64 → 4×64×64 (잠재)</td></tr>
+<tr><td>출력의 뜻</td><td>클래스 점수</td><td>노이즈 ε</td><td>노이즈 ε</td></tr>
+<tr><td>블록</td><td>3×3 합성곱 2개</td><td>잔차 블록 + 16×16에서 셀프 어텐션</td><td>잔차 블록 + 트랜스포머 블록(셀프·교차 어텐션)</td></tr>
+<tr><td>정규화</td><td>없음</td><td>그룹 정규화</td><td>그룹 정규화 (트랜스포머 안에서는 층 정규화)</td></tr>
+<tr><td>추가 입력</td><td>없음</td><td>시간 t</td><td>시간 t, 텍스트</td></tr>
+<tr><td>스킵 (이어 붙이기)</td><td>4개</td><td>12개</td><td>12개</td></tr>
+<tr><td>파라미터</td><td>약 3,100만</td><td>3,570만</td><td>약 8.6억</td></tr>
+</table></div>
+<p>확산 모델의 U-Net에는 잔차 블록 <strong>안의 더하기</strong>와 왼쪽·오른쪽을 잇는 <strong>이어 붙이기</strong>가 모두 있습니다. 단계마다 여러 특징을 저장하므로 스킵도 12개로 늘었습니다(첫 합성곱 1 + 잔차 블록 8 + 다운샘플링 3).</p>
+<h3>그 뒤</h3>
+<ul>
+<li><strong>3D U-Net</strong>(Çiçek 외, 2016): 합성곱을 3차원으로 바꿔 부피(volume) 데이터를 분할합니다.</li>
+<li><strong>nnU-Net</strong>(Isensee 외, 2021): 새 구조를 만드는 대신 전처리, 패치 크기, 학습 설정을 데이터에 맞게 자동으로 정합니다. 기본 U-Net도 설정을 잘 맞추면 강력하다는 것을 보였습니다.</li>
+<li><strong>DiT</strong>(Peebles &amp; Xie, 2022): 확산 모델의 U-Net을 트랜스포머로 바꿨습니다. Stable Diffusion 3도 트랜스포머 계열(MM-DiT)입니다. U-Net이 확산 모델의 <strong>필수 조건은 아닙니다.</strong></li>
+</ul>
+
+<!-- 12 -->
+<h2 id="s12">12. 정리</h2>
+<ul>
+<li>분할에는 <strong class="ax-tp">맥락(무엇)</strong>과 <strong class="ax-pp">위치(어디)</strong>가 모두 필요합니다. 풀링은 시야를 넓히지만 위치 정보를 잃습니다.</li>
+<li>U-Net은 줄였다가 다시 키우면서, 줄이기 전의 특징을 같은 단계끼리 <strong>채널 방향으로 이어 붙입니다.</strong> 이어 붙이기는 더하기를 포함하는 더 일반적인 방법입니다.</li>
+<li>작은 실험에서 스킵을 끄면 주로 <strong>경계</strong>를 틀렸고, 풀링을 없애면 <strong>안쪽까지</strong> 틀렸습니다.</li>
+<li>패딩이 없어 출력은 입력보다 184픽셀 작습니다. 대신 큰 이미지를 <strong>이음매 없이</strong> 나눠 처리할 수 있습니다.</li>
+<li>적은 데이터는 <strong>탄성 변형</strong>으로 보완하고, 붙은 세포는 <strong>가중치 지도</strong>로 떼어 놓습니다.</li>
+<li>입출력 크기가 같고 세부와 맥락이 모두 필요한 노이즈 예측에도 잘 맞아, 확산 모델의 기본 구조로 널리 쓰였습니다.</li>
+</ul>
+
+<!-- 13 -->
+<h2 id="s13">13. 확인 퀴즈</h2>
+<div id="quiz"></div>
+<p class="quiz-score" id="quizScore"></p>
+
+<footer>
+<p><strong>참고 문헌</strong></p>
+<ul class="refs">
+<li>Ronneberger, Fischer &amp; Brox (2015), <em>U-Net: Convolutional Networks for Biomedical Image Segmentation</em>, MICCAI 2015 — <a href="https://arxiv.org/abs/1505.04597">arXiv:1505.04597</a> · <a href="https://lmb.informatik.uni-freiburg.de/people/ronneber/u-net/">저자 페이지</a></li>
+<li>Long, Shelhamer &amp; Darrell (2014), <em>Fully Convolutional Networks for Semantic Segmentation</em> — <a href="https://arxiv.org/abs/1411.4038">arXiv:1411.4038</a></li>
+<li>Ciresan, Giusti, Gambardella &amp; Schmidhuber (2012), <em>Deep Neural Networks Segment Neuronal Membranes in Electron Microscopy Images</em>, NIPS 2012</li>
+<li>He, Zhang, Ren &amp; Sun (2015), <em>Delving Deep into Rectifiers</em> — <a href="https://arxiv.org/abs/1502.01852">arXiv:1502.01852</a></li>
+<li>Çiçek 외 (2016), <em>3D U-Net: Learning Dense Volumetric Segmentation from Sparse Annotation</em> — <a href="https://arxiv.org/abs/1606.06650">arXiv:1606.06650</a></li>
+<li>Isensee 외 (2021), <em>nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation</em>, Nature Methods 18 — 초기 버전 <a href="https://arxiv.org/abs/1809.10486">arXiv:1809.10486</a></li>
+<li>Ho, Jain &amp; Abbeel (2020), <em>Denoising Diffusion Probabilistic Models</em> — <a href="https://arxiv.org/abs/2006.11239">arXiv:2006.11239</a></li>
+<li>Rombach 외 (2022), <em>High-Resolution Image Synthesis with Latent Diffusion Models</em> — <a href="https://arxiv.org/abs/2112.10752">arXiv:2112.10752</a></li>
+<li>Peebles &amp; Xie (2022), <em>Scalable Diffusion Models with Transformers</em> (DiT) — <a href="https://arxiv.org/abs/2212.09748">arXiv:2212.09748</a></li>
+</ul>
+<p style="margin-top:18px"><a href="https://github.com/dev-jonghoonpark/how-ai-works">how-ai-works</a> 시리즈 · 데모의 계산은 모두 브라우저에서 실시간으로 이루어집니다.</p>
+</footer>
+</div>
+<script id="core">
+/* ══════ 작은 U-Net: 합성곱·역전파를 직접 구현 (32×32, 물체 속 점이 있는 세포만 칠하기) ══════ */
+var UN={S:32,C:8,B:4,lr:3e-3};
+/* 가장자리를 0으로 둘러 복사해 두고, 커널 9칸을 한 번에 곱한다 */
+var padB={};
+function padX(x,C,S,key){var T=S+2,k=key+C+'_'+S,P=padB[k]||(padB[k]=new Float32Array(C*T*T));
+  for(var i=0;i<C;i++)for(var r=0;r<S;r++){var a=i*T*T+(r+1)*T+1,e=(i*S+r)*S;for(var c=0;c<S;c++)P[a+c]=x[e+c];}return P;}
+function cvAdd(P,po,S,y,yo,a,b,c,d,e,f,g,h,k){var T=S+2;for(var r=0;r<S;r++){var t=po+r*T,u=t+T,v=u+T,o=yo+r*S;
+  for(var q=0;q<S;q++)y[o+q]+=a*P[t+q]+b*P[t+q+1]+c*P[t+q+2]+d*P[u+q]+e*P[u+q+1]+f*P[u+q+2]+g*P[v+q]+h*P[v+q+1]+k*P[v+q+2];}}
+function cvF(x,ci,co,S,p,o,y){var n=S*S,nw=ci*9,T2=(S+2)*(S+2),P=padX(x,ci,S,'x');
+  for(var k=0;k<co;k++){var w=o+k*nw,b=p[o+co*nw+k],yo=k*n;for(var q=0;q<n;q++)y[yo+q]=b;
+    for(var i=0;i<ci;i++,w+=9)cvAdd(P,i*T2,S,y,yo,p[w],p[w+1],p[w+2],p[w+3],p[w+4],p[w+5],p[w+6],p[w+7],p[w+8]);}}
+function cvB(x,ci,co,S,p,o,G,dy,dx){var n=S*S,T=S+2,T2=T*T,nw=ci*9,P=padX(x,ci,S,'x'),Q=dx?padX(dy,co,S,'d'):null;if(dx)dx.fill(0);
+  for(var k=0;k<co;k++){var w=o+k*nw,yo=k*n,sb=0;for(var j=0;j<n;j++)sb+=dy[yo+j];G[o+co*nw+k]+=sb;
+    for(var i=0;i<ci;i++,w+=9){var a=0,b=0,c=0,d=0,e=0,f=0,g=0,h=0,l=0,po=i*T2;
+      for(var r=0;r<S;r++){var t=po+r*T,u=t+T,v=u+T,z=yo+r*S;
+        for(var q=0;q<S;q++){var D=dy[z+q];a+=D*P[t+q];b+=D*P[t+q+1];c+=D*P[t+q+2];d+=D*P[u+q];e+=D*P[u+q+1];f+=D*P[u+q+2];g+=D*P[v+q];h+=D*P[v+q+1];l+=D*P[v+q+2];}}
+      G[w]+=a;G[w+1]+=b;G[w+2]+=c;G[w+3]+=d;G[w+4]+=e;G[w+5]+=f;G[w+6]+=g;G[w+7]+=h;G[w+8]+=l;
+      if(dx)cvAdd(Q,k*T2,S,dx,i*n,p[w+8],p[w+7],p[w+6],p[w+5],p[w+4],p[w+3],p[w+2],p[w+1],p[w]);}}}
+function relu(a){for(var i=0;i<a.length;i++)if(a[i]<0)a[i]=0;}
+function reluB(a,d){for(var i=0;i<a.length;i++)if(a[i]<=0)d[i]=0;}
+function poolF(x,C,S,y,ix){var H=S/2;for(var k=0;k<C;k++)for(var r=0;r<H;r++)for(var c=0;c<H;c++){
+  var b=k*S*S+2*r*S+2*c,m=b;if(x[b+1]>x[m])m=b+1;if(x[b+S]>x[m])m=b+S;if(x[b+S+1]>x[m])m=b+S+1;
+  var o=k*H*H+r*H+c;y[o]=x[m];ix[o]=m;}}
+function upF(x,C,H,y){var S=2*H;for(var k=0;k<C;k++)for(var r=0;r<S;r++)for(var c=0;c<S;c++)y[k*S*S+r*S+c]=x[k*H*H+(r>>1)*H+(c>>1)];}
+function upB(d,C,H,dx){var S=2*H;dx.fill(0);for(var k=0;k<C;k++)for(var r=0;r<S;r++)for(var c=0;c<S;c++)dx[k*H*H+(r>>1)*H+(c>>1)]+=d[k*S*S+r*S+c];}
+/* 모델: 'unet' | 'noskip'(스킵 자리에 0) | 'flat'(풀링 없음, 3×3 합성곱 3층) */
+function unLayers(kind){var C=UN.C;return kind==='flat'?[[1,16],[16,16],[16,16]]:[[1,C],[C,2*C],[2*C,4*C],[6*C,2*C],[3*C,C]];}
+function unNew(kind,seed){var L=unLayers(kind),off=[],n=0,r=mulberry(seed);
+  L.forEach(function(l){off.push(n);n+=l[0]*l[1]*9+l[1];});
+  var last=L[L.length-1][1],p=new Float32Array(n+last+1);
+  L.forEach(function(l,i){var sd=Math.sqrt(2/(9*l[0]));for(var j=0;j<l[0]*l[1]*9;j++)p[off[i]+j]=gauss(r)*sd;});
+  for(var j=0;j<last;j++)p[n+j]=gauss(r)*Math.sqrt(1/last);
+  var F=function(c,S){return new Float32Array(c*S*S);},C=UN.C,S=UN.S,b=kind==='flat'?
+    {a1:F(16,S),a2:F(16,S),a3:F(16,S),d1:F(16,S),d2:F(16,S),d3:F(16,S)}:
+    {e1:F(C,S),q1:F(C,S/2),i1:new Int32Array(C*S*S/4),e2:F(2*C,S/2),q2:F(2*C,S/4),i2:new Int32Array(2*C*S*S/16),m:F(4*C,S/4),
+     c2:F(6*C,S/2),u2:F(2*C,S/2),c1:F(3*C,S),u1:F(C,S),
+     de1:F(C,S),dq1:F(C,S/2),de2:F(2*C,S/2),dq2:F(2*C,S/4),dm:F(4*C,S/4),dc2:F(6*C,S/2),du2:F(2*C,S/2),dc1:F(3*C,S),du1:F(C,S)};
+  b.z=new Float32Array(S*S);
+  return{kind:kind,L:L,off:off,h:n,last:last,p:p,g:new Float32Array(p.length),m:new Float32Array(p.length),v:new Float32Array(p.length),b:b,s:0,r:mulberry(seed+1000)};}
+function unHead(M,f){var n=UN.S*UN.S,z=M.b.z,p=M.p,h=M.h,k,q;for(q=0;q<n;q++)z[q]=p[h+M.last];
+  for(k=0;k<M.last;k++){var w=p[h+k];for(q=0;q<n;q++)z[q]+=w*f[k*n+q];}return z;}
+function unF(M,x){var b=M.b,p=M.p,o=M.off,C=UN.C,S=UN.S;
+  if(M.kind==='flat'){cvF(x,1,16,S,p,o[0],b.a1);relu(b.a1);cvF(b.a1,16,16,S,p,o[1],b.a2);relu(b.a2);cvF(b.a2,16,16,S,p,o[2],b.a3);relu(b.a3);return unHead(M,b.a3);}
+  cvF(x,1,C,S,p,o[0],b.e1);relu(b.e1);poolF(b.e1,C,S,b.q1,b.i1);
+  cvF(b.q1,C,2*C,S/2,p,o[1],b.e2);relu(b.e2);poolF(b.e2,2*C,S/2,b.q2,b.i2);
+  cvF(b.q2,2*C,4*C,S/4,p,o[2],b.m);relu(b.m);
+  upF(b.m,4*C,S/4,b.c2);if(M.kind==='unet')b.c2.set(b.e2,4*C*S*S/4);
+  cvF(b.c2,6*C,2*C,S/2,p,o[3],b.u2);relu(b.u2);
+  upF(b.u2,2*C,S/2,b.c1);if(M.kind==='unet')b.c1.set(b.e1,2*C*S*S);
+  cvF(b.c1,3*C,C,S,p,o[4],b.u1);relu(b.u1);return unHead(M,b.u1);}
+function unB(M,x,dz){var b=M.b,p=M.p,g=M.g,o=M.off,C=UN.C,S=UN.S,n=S*S,k,q,i,f=M.kind==='flat'?b.a3:b.u1,df=M.kind==='flat'?b.d3:b.du1;
+  for(q=0;q<n;q++)g[M.h+M.last]+=dz[q];
+  for(k=0;k<M.last;k++){var s=0,w=p[M.h+k];for(q=0;q<n;q++){s+=dz[q]*f[k*n+q];df[k*n+q]=w*dz[q];}g[M.h+k]+=s;}
+  reluB(f,df);
+  if(M.kind==='flat'){cvB(b.a2,16,16,S,p,o[2],g,b.d3,b.d2);reluB(b.a2,b.d2);cvB(b.a1,16,16,S,p,o[1],g,b.d2,b.d1);reluB(b.a1,b.d1);cvB(x,1,16,S,p,o[0],g,b.d1,null);return;}
+  var sk=M.kind==='unet';
+  cvB(b.c1,3*C,C,S,p,o[4],g,b.du1,b.dc1);upB(b.dc1,2*C,S/2,b.du2);reluB(b.u2,b.du2);
+  cvB(b.c2,6*C,2*C,S/2,p,o[3],g,b.du2,b.dc2);upB(b.dc2,4*C,S/4,b.dm);reluB(b.m,b.dm);
+  cvB(b.q2,2*C,4*C,S/4,p,o[2],g,b.dm,b.dq2);
+  if(sk)b.de2.set(b.dc2.subarray(4*C*n/4));else b.de2.fill(0);
+  for(i=0;i<b.dq2.length;i++)b.de2[b.i2[i]]+=b.dq2[i];reluB(b.e2,b.de2);
+  cvB(b.q1,C,2*C,S/2,p,o[1],g,b.de2,b.dq1);
+  if(sk)b.de1.set(b.dc1.subarray(2*C*n));else b.de1.fill(0);
+  for(i=0;i<b.dq1.length;i++)b.de1[b.i1[i]]+=b.dq1[i];reluB(b.e1,b.de1);
+  cvB(x,1,C,S,p,o[0],g,b.de1,null);}
+/* 데이터: 울퉁불퉁한 세포 2~3개, 일부에만 가운데 어두운 점. 정답은 점이 있는 세포 전체 */
+function unData(r){var S=UN.S,x=new Float32Array(S*S),y=new Uint8Array(S*S),id=new Uint8Array(S*S),cs=[],t=0,want=2+(r()<0.5?1:0);
+  while(cs.length<want&&t++<200){var R=5+r()*1.6,cx=R+1+r()*(S-2*R-2),cy=R+1+r()*(S-2*R-2);
+    if(cs.every(function(c){return Math.hypot(c.x-cx,c.y-cy)>c.R+R+3;}))cs.push({x:cx,y:cy,R:R,m:cs.length===0?1:r()<0.4?1:0,a:r()*6.28,b:r()*6.28,e:r()*6.28});}
+  for(var j=0;j<S*S;j++){var X=j%S+0.5,Y=(j/S|0)+0.5,v=0.1;
+    for(var k=0;k<cs.length;k++){var c=cs[k],dx=X-c.x,dy=Y-c.y,d=Math.hypot(dx,dy),th=Math.atan2(dy,dx);
+      if(d<c.R*(1+0.13*Math.cos(2*th+c.a)+0.13*Math.cos(3*th+c.b)+0.08*Math.cos(5*th+c.e))){v=c.m&&d<1.6?0.1:0.8;y[j]=c.m;id[j]=k+1;}}
+    x[j]=v+0.1*gauss(r);}
+  return{x:x,y:y,id:id};}
+function unStep(M){var S=UN.S,n=S*S,loss=0,dz=M.dz||(M.dz=new Float32Array(n));M.g.fill(0);
+  for(var b=0;b<UN.B;b++){var D=unData(M.r),z=unF(M,D.x);
+    for(var q=0;q<n;q++){var pr=1/(1+Math.exp(-z[q])),t=D.y[q];loss+=Math.max(z[q],0)-z[q]*t+Math.log(1+Math.exp(-Math.abs(z[q])));dz[q]=(pr-t)/(n*UN.B);}
+    unB(M,D.x,dz);}
+  M.s++;var c1=1-Math.pow(0.9,M.s),c2=1-Math.pow(0.999,M.s);
+  for(var i=0;i<M.p.length;i++){var g=M.g[i];M.m[i]=0.9*M.m[i]+0.1*g;M.v[i]=0.999*M.v[i]+0.001*g*g;M.p[i]-=UN.lr*(M.m[i]/c1)/(Math.sqrt(M.v[i]/c2)+1e-8);}
+  return loss/(n*UN.B);}
+/* 경계 = 세포 안팎이 바뀌는 자리에 닿은 픽셀(8방향), 안쪽 = 경계가 아닌 세포 픽셀 */
+function unBd(D){var S=UN.S,o=new Uint8Array(S*S);for(var r=0;r<S;r++)for(var c=0;c<S;c++){var q=r*S+c,a=D.id[q]>0,e=false;
+  for(var dy=-1;dy<2;dy++)for(var dx=-1;dx<2;dx++){var R=r+dy,K=c+dx;if(R>=0&&K>=0&&R<S&&K<S&&(D.id[R*S+K]>0)!==a)e=true;}
+  o[q]=e?1:a?2:0;}return o;}
+function unEval(M,V){var I=0,U=0,e=[0,0,0],n=[0,0,0];V.forEach(function(D){var z=unF(M,D.x);if(!D.bd)D.bd=unBd(D);
+  for(var q=0;q<z.length;q++){var h=z[q]>0?1:0,t=D.y[q];I+=h&t;U+=h|t;n[D.bd[q]]++;if(h!==t)e[D.bd[q]]++;}});
+  return{iou:U?I/U:1,bd:e[1]/n[1],inn:e[2]/n[2]};}
+</script>
+<script>
+var $=function(s){return document.querySelector(s);};
+var cssCache={};
+function css(v){return v in cssCache?cssCache[v]:(cssCache[v]=getComputedStyle(document.documentElement).getPropertyValue(v).trim());}
+function setup(cv){
+  if(!cv.dataset.h)cv.dataset.h=cv.getAttribute('height');
+  var dpr=Math.min(2,window.devicePixelRatio||1), w=cv.clientWidth, h=+cv.dataset.h;
+  var bw=Math.round(w*dpr), bh=Math.round(h*dpr);
+  if(cv.width!==bw||cv.height!==bh){cv.width=bw;cv.height=bh;cv.style.height=h+'px';}
+  var c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0);
+  c.clearRect(0,0,w,h);
+  return {c:c,w:w,h:h};
+}
+function fmt(x,d){var s=(+x).toFixed(d==null?2:d);return (+s===0?s.replace('-',''):s).replace('-','−');}
+function sci(x){if(x===0)return '0';if(Math.abs(x)>=0.01&&Math.abs(x)<1e4)return fmt(x,x<1?4:2);var e=Math.floor(Math.log10(Math.abs(x)));return fmt(x/Math.pow(10,e),1)+' × 10'+String(e).replace('-','⁻').replace(/\d/g,function(d){return '⁰¹²³⁴⁵⁶⁷⁸⁹'[d];});}
+function font(c,sz,w){c.font=(w||'')+' '+sz+'px system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif';}
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(r){var u=1-r(),v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+function seg(id,fn){var bs=document.querySelectorAll('#'+id+' button');bs.forEach(function(b){b.addEventListener('click',function(){
+  bs.forEach(function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});fn(b.dataset.v);});});}
+
+/* 공용 선 그래프 */
+function plot(cv,o){
+  var s=setup(cv),c=s.c,w=s.w,h=s.h,L=o.L||44,R=12,Tp=12,B=30;
+  var ty=o.log?function(y){return Math.log10(Math.max(y,1e-300));}:function(y){return y;};
+  var y0=ty(o.y0),y1=ty(o.y1);
+  var X=function(x){return L+(x-o.x0)/(o.x1-o.x0)*(w-L-R);};
+  var Y=function(y){return h-B-(Math.max(y0,Math.min(y1,ty(y)))-y0)/(y1-y0)*(h-Tp-B);};
+  c.lineWidth=1;font(c,11);c.fillStyle=css('--muted');
+  c.textAlign='right';c.textBaseline='middle';
+  (o.yt||[]).forEach(function(v){c.strokeStyle=css('--grid');c.beginPath();c.moveTo(L,Y(v));c.lineTo(w-R,Y(v));c.stroke();
+    c.fillText(o.yf?o.yf(v):String(v),L-6,Y(v));});
+  c.textAlign='center';c.textBaseline='top';
+  (o.xt||[]).forEach(function(v,i,a){c.textAlign=i===a.length-1?'right':i===0?'left':'center';c.fillText(o.xf?o.xf(v):String(v),X(v)+(i===a.length-1?4:0),h-B+6);});
+  c.strokeStyle=css('--axis');c.beginPath();c.moveTo(L,Tp);c.lineTo(L,h-B);c.lineTo(w-R,h-B);c.stroke();
+  if(o.xl){c.textAlign='center';c.fillText(o.xl,(L+w-R)/2+((o.xt||[]).length%2?24:0),h-B+6);}
+  (o.series||[]).forEach(function(se){
+    c.strokeStyle=css(se.col);c.lineWidth=se.w||2;c.setLineDash(se.dash||[]);c.beginPath();
+    for(var i=0;i<se.x.length;i++){var px=X(se.x[i]),py=Y(se.y[i]);if(i)c.lineTo(px,py);else c.moveTo(px,py);}
+    c.stroke();c.setLineDash([]);});
+  if(o.cx!=null){c.strokeStyle=css('--text-secondary');c.lineWidth=1;c.setLineDash([4,4]);c.beginPath();c.moveTo(X(o.cx),Tp);c.lineTo(X(o.cx),h-B);c.stroke();c.setLineDash([]);
+    (o.series||[]).forEach(function(se){if(se.cy==null)return;c.fillStyle=css(se.col);c.beginPath();c.arc(X(o.cx),Y(se.cy),4,0,7);c.fill();});}
+  return {c:c,X:X,Y:Y,w:w,h:h};
+}
+
+/* ══════ 공용: 픽셀 배열 그리기 ══════ */
+var tile=document.createElement('canvas');
+function rgb(v){var h=css(v).replace('#','');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
+function drawPix(c,W,H,fn,x,y,w,h){tile.width=W;tile.height=H;var g=tile.getContext('2d'),d=g.createImageData(W,H);
+  for(var i=0;i<W*H;i++){var p=fn(i);d.data[i*4]=p[0];d.data[i*4+1]=p[1];d.data[i*4+2]=p[2];d.data[i*4+3]=255;}
+  g.putImageData(d,0,0);c.imageSmoothingEnabled=false;c.drawImage(tile,x,y,w,h);}
+function gray(v){v=Math.max(0,Math.min(1,v))*255;return[v,v,v];}
+function mirror(i,n){var m=2*n-2;i=((i%m)+m)%m;return i<n?i:m-i;}
+
+/* ══════ 데모 1: 블록마다 답 하나 ══════ */
+var D1S=64,D1Y=(function(){var y=new Uint8Array(D1S*D1S),cs=[[20,21,13,0.4],[46,19,11,2],[19,48,9,4],[43,46,14,1]];
+  for(var i=0;i<y.length;i++){var X=i%D1S+0.5,Y=(i/D1S|0)+0.5;cs.forEach(function(c){var dx=X-c[0],dy=Y-c[1],t=Math.atan2(dy,dx);
+    if(Math.hypot(dx,dy)<c[2]*(1+0.1*Math.cos(3*t+c[3])+0.06*Math.cos(7*t+c[3])))y[i]=1;});}return y;})();
+function d1calc(k){var b=1<<k,p=new Uint8Array(D1S*D1S),I=0,U=0,e=0,r,c,i,j;
+  for(r=0;r<D1S;r+=b)for(c=0;c<D1S;c+=b){var s=0;for(i=0;i<b;i++)for(j=0;j<b;j++)s+=D1Y[(r+i)*D1S+c+j];
+    var a=s*2>=b*b?1:0;for(i=0;i<b;i++)for(j=0;j<b;j++)p[(r+i)*D1S+c+j]=a;}
+  for(i=0;i<p.length;i++){I+=p[i]&D1Y[i];U+=p[i]|D1Y[i];if(p[i]!==D1Y[i])e++;}
+  return{p:p,iou:I/U,e:e};}
+function d1draw(){var k=+$('#d1k').value,R=d1calc(k),cv=$('#cv1'),cw=cv.clientWidth,gap=12,sz=Math.min(220,(cw-2*gap)/3);
+  cv.dataset.h=sz+26;var s=setup(cv),c=s.c,x0=(s.w-3*sz-2*gap)/2,bg=rgb('--page'),fg=rgb('--s1'),er=rgb('--s8');
+  ['정답','블록별 최선의 답','틀린 픽셀'].forEach(function(t,i){var x=x0+i*(sz+gap);font(c,sz<120?11:13,'600');c.fillStyle=css('--text-secondary');c.textAlign='center';c.textBaseline='top';c.fillText(t,x+sz/2,0);
+    drawPix(c,D1S,D1S,function(q){return i===0?(D1Y[q]?fg:bg):i===1?(R.p[q]?fg:bg):(R.p[q]!==D1Y[q]?er:bg);},x,22,sz,sz);
+    c.strokeStyle=css('--axis');c.lineWidth=1;c.strokeRect(x,22,sz,sz);});
+  $('#d1kV').textContent=k;$('#d1b').textContent=(1<<k)+' × '+(1<<k)+' px';$('#d1i').textContent=fmt(R.iou,3);$('#d1e').textContent=R.e+' / '+D1S*D1S;}
+$('#d1k').addEventListener('input',d1draw);
+
+/* ══════ 데모 2: 크기 추적기 ══════ */
+var d2p=0,d2sel='b',D2C=[64,128,256,512,1024],D2RF=[5,14,32,68,140];
+function d2calc(n,pad){var d=pad?0:4,e=[],s=n,fail=null,l;
+  for(l=0;l<4;l++){var o=s-d;e.push({in:s,out:o});if(o%2){fail={l:l,v:o};return{e:e,fail:fail};}s=o/2;}
+  var b={in:s,out:s-d},dec=[];s=b.out;
+  for(l=3;l>=0;l--){var up=s*2;dec[l]={from:s,up:up,crop:(e[l].out-up)/2,out:up-d};s=up-d;}
+  return{e:e,b:b,dec:dec,out:s};}
+function d2info(R,n){var t,l=+d2sel.slice(1);
+  if(R.fail)t='<b>'+(R.fail.l+1)+'단계에서 멈췄습니다.</b> 풀링에 들어가는 한 변이 홀수('+R.fail.v+')라서 2×2로 딱 나눌 수 없습니다. '+(d2p?'패딩 1을 쓰면 입력이 16의 배수여야 합니다.':'패딩이 없으면 입력이 16m + 60 꼴이어야 합니다(예: 556, 572, 588).');
+  else if(d2sel==='b')t='<b>맨 아래</b> · 512채널 '+R.b.in+'² → 3×3 합성곱 두 번 → 1024채널 '+R.b.out+'². 한 칸의 수용 영역은 140×140이고, 간격은 16픽셀입니다.';
+  else if(d2sel[0]==='e')t='<b>수축 '+(l+1)+'단계</b> · '+R.e[l].in+'² → 3×3 합성곱 두 번 → '+D2C[l]+'채널 '+R.e[l].out+'². 이 특징 맵을 스킵으로 저장하고, 풀링한 '+R.e[l].out/2+'²를 아래로 보냅니다. 한 칸의 수용 영역은 '+D2RF[l]+'×'+D2RF[l]+'입니다.';
+  else{var d=R.dec[l];t='<b>확장 '+(l+1)+'단계</b> · up-conv로 '+D2C[l+1]+'채널 '+d.from+'² → '+D2C[l]+'채널 '+d.up+'². '+(d.crop?'스킵 '+R.e[l].out+'²를 사방에서 '+d.crop+'픽셀씩 잘라 '+d.up+'²로 맞추고':'스킵은 크기가 같아 자르지 않고')+' 이어 붙이면 '+D2C[l]+' + '+D2C[l]+' = <b>'+D2C[l+1]+'채널</b>입니다. 3×3 합성곱 두 번을 지나면 '+D2C[l]+'채널 '+d.out+'²가 됩니다.';}
+  $('#d2info').innerHTML=t;}
+function d2draw(){var n=+$('#d2n').value,R=d2calc(n,d2p),h='',l;$('#d2nV').textContent=n;
+  function box(id,x,y,col,a,b,ok){h+='<g class="gpu" data-id="'+id+'" tabindex="0" role="button" aria-label="'+a+', '+b+'"><rect x="'+x+'" y="'+y+'" width="150" height="50" rx="8" fill="'+(d2sel===id?'var(--wash)':'var(--surface-1)')+'" stroke="var('+(ok?col:'--axis')+')" stroke-width="'+(d2sel===id?2.5:1.2)+'"/><text x="'+(x+75)+'" y="'+(y+21)+'" text-anchor="middle" font-size="13" font-weight="650">'+a+'</text><text x="'+(x+75)+'" y="'+(y+39)+'" text-anchor="middle" font-size="12" class="m">'+b+'</text></g>';}
+  function ln(a,col,dash){h+='<path d="'+a+'" fill="none" stroke="var('+col+')" stroke-width="1.8"'+(dash?' stroke-dasharray="6 4"':'')+' marker-end="url(#'+(dash?'ar2':'ar')+')"/>';}
+  for(l=0;l<4;l++){var y=8+l*82,xe=6+l*55,xd=684-l*55,E=R.e[l],D=R.dec&&R.dec[l],bad=R.fail&&R.fail.l===l;
+    ln('M'+(xe+(l===3?120:100))+' '+(y+51)+(l===3?'L343 '+(y+86):'V'+(y+79)),'--s1');
+    if(D){ln('M'+(l===3?'497 '+(y+86)+'L':(xd+50)+' '+(y+81)+'L')+(l===3?xd+30:xd+50)+' '+(y+53),'--s1');
+      ln('M'+(xe+152)+' '+(y+25)+'H'+(xd-3),'--s2',1);
+      var cw=xd-xe-150;h+='<text x="'+(xe+150+cw/2)+'" y="'+(y+18)+'" text-anchor="middle" font-size="12" style="fill:var(--s2)">'+(D.crop?E.out+'² → '+D.up+'²'+(cw>150?'로 자르기':''):E.out+'² 그대로')+'</text>';}
+    box('e'+l,xe,y,bad?'--s8':'--s2',E?(bad?'✕ '+E.out+' (홀수)':E.out+' × '+E.out):'—',E?D2C[l]+'채널':'도달 못 함',!!E);
+    box('d'+l,xd,y,'--s3',D?D.out+' × '+D.out:'—',D?D2C[l]+'채널':'도달 못 함',!!D);}
+  box('b',345,340,'--s1',R.b?R.b.out+' × '+R.b.out:'—',R.b?'1024채널':'도달 못 함',!!R.b);
+  $('#d2svg').innerHTML=h;
+  $('#d2svg').querySelectorAll('.gpu').forEach(function(g){function f(){d2sel=g.dataset.id;d2draw();var q=$('#d2svg [data-id="'+d2sel+'"]');if(q)q.focus({preventScroll:true});}
+    g.addEventListener('click',f);g.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();f();}});});
+  $('#d2o').textContent=R.out?R.out+' × '+R.out:'—';$('#d2m').textContent=R.out?n-R.out:'—';d2info(R,n);}
+$('#d2n').addEventListener('input',d2draw);seg('d2pad',function(v){d2p=+v;d2draw();});
+
+/* ══════ 데모 3: 세 모델 학습 (모델마다 Web Worker) ══════ */
+var D3K=['unet','noskip','flat'],D3N=['U-Net','스킵 없음','풀링 없음'],D3COL=['--s1','--s2','--s3'],D3MAX=600,d3seed=1,d3run=false,d3W=[],d3H,d3P,d3Last,
+  d3V=(function(){var r=mulberry(4242),a=[];for(var i=0;i<32;i++)a.push(unData(r));return a;})(),D3SHOW=3;
+var D3URL=URL.createObjectURL(new Blob([mulberry.toString()+'\n'+gauss.toString()+'\n'+$('#core').textContent+'\n'+d3worker.toString()+'\nd3worker();'],{type:'text/javascript'}));
+function d3worker(){var M,V,run=false,busy=false,max=600;
+  function rep(){var e=unEval(M,V),ps=[];for(var i=0;i<3;i++)ps.push(Float32Array.from(unF(M,V[i].x)));postMessage({s:M.s,e:e,p:ps,done:M.s>=max});}
+  function loop(){if(!run){busy=false;return;}for(var i=0;i<5&&M.s<max;i++)unStep(M);
+    if(M.s%25===0)rep();if(M.s>=max){run=false;busy=false;return;}setTimeout(loop,0);}
+  onmessage=function(ev){var d=ev.data;if(d.init){M=unNew(d.kind,d.seed);max=d.max;var r=mulberry(4242);V=[];for(var i=0;i<32;i++)V.push(unData(r));rep();}
+    else{run=d.run;if(run&&!busy&&M.s<max){busy=true;loop();}}};}
+function d3init(){d3W.forEach(function(w){w.terminate();});d3run=false;$('#d3run').textContent='▶ 학습 시작';$('#d3run').disabled=false;
+  d3H=[[],[],[]];d3P=[null,null,null];d3Last=[null,null,null];
+  d3W=D3K.map(function(k,i){var w=new Worker(D3URL);w.onmessage=function(ev){var m=ev.data;d3H[i].push([m.s,m.e.iou]);d3P[i]=m.p;d3Last[i]=m;
+      if(d3Last.every(function(q){return q&&q.done;})){d3run=false;$('#d3run').textContent='✓ 학습 완료';$('#d3run').disabled=true;}d3draw();};
+    w.postMessage({init:1,kind:k,seed:d3seed,max:D3MAX});return w;});d3draw();}
+function d3draw(){var cv=$('#cv3'),gap=cv.clientWidth<520?5:10,sz=Math.min(120,(cv.clientWidth-4*gap)/5);cv.dataset.h=24+D3SHOW*(sz+gap);
+  var s=setup(cv),c=s.c,x0=(s.w-5*sz-4*gap)/2,S=UN.S,bg=rgb('--page'),fg=rgb('--s1'),er=rgb('--s8'),miss=rgb('--warn');
+  ['입력','정답'].concat(D3N).forEach(function(t,j){font(c,sz<80?10.5:12.5,'600');c.fillStyle=css('--text-secondary');c.textAlign='center';c.textBaseline='top';c.fillText(t,x0+j*(sz+gap)+sz/2,0);});
+  for(var i=0;i<D3SHOW;i++)for(var j=0;j<5;j++){var x=x0+j*(sz+gap),y=22+i*(sz+gap),D=d3V[i],P=j>1?d3P[j-2]:null;
+    drawPix(c,S,S,function(q){if(j===0)return gray(D.x[q]);if(j===1)return D.y[q]?fg:bg;if(!P)return bg;
+      var h=P[i][q]>0?1:0;return h===D.y[q]?(h?fg:bg):h?er:miss;},x,y,sz,sz);
+    c.strokeStyle=css('--axis');c.lineWidth=1;c.strokeRect(x,y,sz,sz);}
+  plot($('#cv3b'),{x0:0,x1:D3MAX,y0:0,y1:1,yt:[0,0.25,0.5,0.75,1],xt:[0,200,400,600],xf:function(v){return v===D3MAX?'600스텝':String(v);},
+    series:d3H.map(function(h,k){return{x:h.map(function(a){return a[0];}),y:h.map(function(a){return a[1];}),col:D3COL[k],w:2};})});
+  d3Last.forEach(function(m,k){$('#m'+k+'s').textContent=m?m.s:0;['i','b','n'].forEach(function(a){var v=m&&(a==='i'?m.e.iou:a==='b'?m.e.bd:m.e.inn);
+    $('#m'+k+a).textContent=m?(a==='i'?fmt(v,3):fmt(v*100,1)+'%'):'—';});});}
+$('#d3run').addEventListener('click',function(){d3run=!d3run;this.textContent=d3run?'■ 학습 정지':'▶ 학습 계속';d3W.forEach(function(w){w.postMessage({run:d3run});});});
+$('#d3reset').addEventListener('click',function(){d3seed++;d3init();});
+
+/* ══════ 합성 조직 그림: 보로노이 세포 + 막 (데모 4·6) ══════ */
+var TS=128,TIS=(function(){var r=mulberry(11),P=[],x=new Float32Array(TS*TS),y=new Uint8Array(TS*TS),t=0;
+  while(P.length<26&&t++<4000){var a=r()*TS,b=r()*TS;if(P.every(function(p){return Math.hypot(p[0]-a,p[1]-b)>19;}))P.push([a,b,0.62+0.25*r()]);}
+  for(var i=0;i<TS*TS;i++){var X=i%TS,Y=i/TS|0,wx=X+2*Math.sin(Y/9),wy=Y+2*Math.sin(X/11),d1=1e9,d2=1e9,v=0;
+    P.forEach(function(p){var d=Math.hypot(p[0]-wx,p[1]-wy);if(d<d1){d2=d1;d1=d;v=p[2];}else if(d<d2)d2=d;});
+    var m=d2-d1<2.6;y[i]=m?0:1;x[i]=(m?0.2:v)+0.06*gauss(r);}
+  return{x:x,y:y};})();
+
+/* ══════ 데모 4: 겹쳐 자르기 ══════ */
+function d4geo(){var n=+$('#d4n').value,o=n-184,k=Math.ceil(512/o);return{n:n,o:o,k:k,N:k*k};}
+function d4draw(){var G=d4geo(),T=$('#d4t');T.max=G.N;if(+T.value>G.N)T.value=G.N;var t=+T.value-1,cv=$('#cv4'),sz=Math.min(460,cv.clientWidth),V=720,M=104,k=sz/V;
+  cv.dataset.h=sz;var s=setup(cv),c=s.c,ox=(s.w-sz)/2,w=V/4,m=M/4;
+  drawPix(c,w,w,function(i){var X=i%w-m,Y=(i/w|0)-m,inn=X>=0&&Y>=0&&X<TS&&Y<TS,v=TIS.x[mirror(Y,TS)*TS+mirror(X,TS)];return gray(inn?v:0.35+v*0.45);},ox,0,sz,sz);
+  var P=function(v){return(v+M)*k;},tx=Math.min((t%G.k)*G.o,512-G.o),ty=Math.min((t/G.k|0)*G.o,512-G.o);
+  c.setLineDash([5,4]);c.strokeStyle='#ffffff';c.lineWidth=1.5;c.strokeRect(ox+P(0),P(0),512*k,512*k);c.setLineDash([]);
+  c.globalAlpha=0.18;c.fillStyle=css('--s1');c.fillRect(ox+P(tx-92),P(ty-92),G.n*k,G.n*k);
+  c.globalAlpha=0.35;c.fillStyle=css('--warn');c.fillRect(ox+P(tx),P(ty),G.o*k,G.o*k);c.globalAlpha=1;
+  c.lineWidth=2.5;c.strokeStyle=css('--s1');c.strokeRect(ox+P(tx-92),P(ty-92),G.n*k,G.n*k);c.strokeStyle=css('--warn');c.strokeRect(ox+P(tx),P(ty),G.o*k,G.o*k);
+  $('#d4nV').textContent=G.n;$('#d4tV').textContent=(t+1)+' / '+G.N.toLocaleString();$('#d4o').textContent=G.o+' × '+G.o;$('#d4c').textContent=G.N.toLocaleString()+'개';
+  var q=G.N*G.n*G.n/262144;$('#d4r').textContent=(q<100?fmt(q,1):Math.round(q).toLocaleString())+'배';}
+$('#d4n').addEventListener('input',function(){$('#d4t').value=1;d4draw();});$('#d4t').addEventListener('input',d4draw);
+
+/* ══════ 데모 5: 가중치 지도 ══════ */
+function d5w(s){var w0=+$('#d5w').value,sg=+$('#d5s').value;return 1+w0*Math.exp(-s*s/(2*sg*sg));}
+function d5draw(){var g=+$('#d5g').value,W=170,H=76,cs=[[30,38,20],[70+g,38,20],[148,38,13]],cv=$('#cv5');
+  cv.dataset.h=Math.min(340,cv.clientWidth*H/W);var s=setup(cv),c=s.c,w=s.h*W/H,x=(s.w-w)/2,lo=rgb('--surface-1'),hi=rgb('--s8'),ce=rgb('--grid');
+  drawPix(c,W,H,function(i){var X=i%W+0.5,Y=(i/W|0)+0.5,d=cs.map(function(q){return Math.hypot(X-q[0],Y-q[1])-q[2];}).sort(function(a,b){return a-b;});
+    if(d[0]<0)return ce;var v=Math.min(1,(d5w(d[0]+d[1])-1)/20);return lo.map(function(a,j){return a+(hi[j]-a)*v;});},x,0,w,s.h);
+  c.strokeStyle=css('--axis');c.lineWidth=1;c.strokeRect(x+0.5,0.5,w-1,s.h-1);
+  var xs=[],ys=[];for(var i=0;i<=120;i++){xs.push(i/4);ys.push(d5w(i/4));}
+  plot($('#cv5b'),{x0:0,x1:30,y0:0,y1:21,yt:[1,6,11,16,21],xt:[0,10,20,30],series:[{x:xs,y:ys,col:'--s8',cy:d5w(g)}],cx:g});
+  $('#d5gV').textContent=g+' px';$('#d5wV').textContent=$('#d5w').value;$('#d5sV').textContent=$('#d5s').value+' px';$('#d5o').textContent=fmt(d5w(g),2);}
+['#d5g','#d5w','#d5s'].forEach(function(q){$(q).addEventListener('input',d5draw);});
+
+/* ══════ 데모 6: 탄성 변형 ══════ */
+var d6seed=3;
+function cr(a,b,c,d,t){return b+0.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));}
+function cr3(p,t){var u=t*2,i=u>=1?1:0,f=u-i;return i?cr(p[0],p[1],p[2],2*p[2]-p[1],f):cr(2*p[0]-p[1],p[0],p[1],p[2],f);}
+function d6field(){var r=mulberry(d6seed*977),sg=+$('#d6s').value,G=[[],[]];for(var k=0;k<2;k++)for(var i=0;i<9;i++)G[k].push(gauss(r)*sg);return G;}
+function d6at(g,u,v){return cr3([0,1,2].map(function(r){return cr3([g[r*3],g[r*3+1],g[r*3+2]],u);}),v);}
+function d6draw(){var G=d6field(),n=TS,X=new Float32Array(n*n),Y=new Uint8Array(n*n),i,mx=0;
+  for(i=0;i<9;i++)mx=Math.max(mx,Math.hypot(G[0][i],G[1][i]));
+  for(i=0;i<n*n;i++){var c0=i%n,r0=i/n|0,u=c0/(n-1),v=r0/(n-1),sx=c0+d6at(G[0],u,v)/4,sy=r0+d6at(G[1],u,v)/4,fx=Math.floor(sx),fy=Math.floor(sy),a=sx-fx,b=sy-fy;
+    var q=function(yy,xx){return TIS.x[mirror(yy,n)*n+mirror(xx,n)];};
+    X[i]=(1-b)*((1-a)*q(fy,fx)+a*q(fy,fx+1))+b*((1-a)*q(fy+1,fx)+a*q(fy+1,fx+1));
+    Y[i]=TIS.y[mirror(Math.round(sy),n)*n+mirror(Math.round(sx),n)];}
+  var cv=$('#cv6'),gap=10,cols=cv.clientWidth<560?2:4,sz=(cv.clientWidth-(cols-1)*gap)/cols,rows=4/cols;cv.dataset.h=rows*(sz+30);
+  var s=setup(cv),c=s.c,bg=rgb('--page'),fg=rgb('--s1');
+  [['원본 이미지',TIS.x,0],['원본 정답',TIS.y,1],['변형한 이미지',X,0],['변형한 정답',Y,1]].forEach(function(o,k){var x=(k%cols)*(sz+gap),y=(k/cols|0)*(sz+30);
+    font(c,12.5,'600');c.fillStyle=css('--text-secondary');c.textAlign='left';c.textBaseline='top';c.fillText(o[0],x,y+2);
+    drawPix(c,n,n,function(q){return o[2]?(o[1][q]?fg:bg):gray(o[1][q]);},x,y+22,sz,sz);
+    c.strokeStyle=css('--axis');c.lineWidth=1;c.strokeRect(x,y+22,sz,sz);});
+  $('#d6sV').textContent=$('#d6s').value+' px';$('#d6m').textContent=fmt(mx,1)+' px';}
+$('#d6s').addEventListener('input',d6draw);$('#d6new').addEventListener('click',function(){d6seed++;d6draw();});
+
+/* ══════ 퀴즈 ══════ */
+var QZ=[
+ {q:'분할 신경망에서 풀링을 쓰면 얻는 것과 잃는 것은?',o:['시야가 넓어지고, 정확한 위치 정보를 잃는다','위치가 정확해지고, 맥락을 잃는다','맥락과 위치를 모두 더 많이 얻는다','채널 수가 저절로 두 배가 된다'],a:0,e:'한 칸이 더 넓은 영역을 맡게 되지만, 값이 그 안의 어디에 있었는지는 남지 않습니다. 채널을 두 배로 늘리는 것은 풀링이 아니라 뒤따르는 합성곱입니다.'},
+ {q:'U-Net의 스킵 연결은 왼쪽과 오른쪽의 특징 맵을 어떻게 합치나?',o:['값끼리 더한다','값끼리 곱한다','채널 방향으로 이어 붙인다','더 큰 값을 고른다'],a:2,e:'이어 붙이면 두 특징이 모두 남고, 뒤의 합성곱이 섞는 방법을 배웁니다. 더하는 방식은 ResNet이 씁니다.'},
+ {q:'논문의 U-Net에 572×572를 넣으면 출력이 388×388인 이유는?',o:['풀링을 4번 해서','3×3 합성곱에 패딩이 없어 가장자리가 줄어서','마지막에 출력을 잘라내서','클래스가 2개라서'],a:1,e:'합성곱을 한 번 지날 때마다 그 단계의 해상도에서 2칸씩 줄어듭니다. 원본 픽셀로 환산해 모두 더하면 184픽셀입니다.'},
+ {q:'패딩이 없을 때, 왼쪽의 특징 맵을 잘라서 이어 붙이는 이유는?',o:['계산량을 절반으로 줄이려고','배경만 없애려고','왼쪽이 오른쪽보다 커서 크기를 맞추려고','채널 수를 맞추려고'],a:2,e:'오른쪽은 합성곱을 더 많이 지나서 작습니다. 예를 들어 맨 위 단계에서는 568²를 392²로 자릅니다. 채널 수는 이어 붙이기에 영향을 주지 않습니다.'},
+ {q:'데모 3에서 스킵을 끈 모델은 주로 어디를 틀렸나?',o:['세포의 경계','점이 있는 세포인지 여부','배경 전체','틀린 곳이 거의 없다'],a:0,e:'어느 세포인지는 맞히지만 윤곽이 뭉개졌습니다. 반대로 풀링이 없는 모델은 점이 보이지 않아 세포 안쪽까지 틀렸습니다.'},
+ {q:'가중치 지도에서 둘째 항이 커지는 픽셀은?',o:['세포의 한가운데','세포 하나의 경계에만 가까운 배경','두 세포의 경계에 모두 가까운 배경','이미지의 가장자리'],a:2,e:'d₁ + d₂가 작아야 하므로 가장 가까운 세포와 두 번째로 가까운 세포가 모두 가까워야 합니다.'},
+ {q:'탄성 변형을 적용할 때 옳은 것은?',o:['이미지만 변형하고 정답은 그대로 둔다','이미지와 정답에 서로 다른 변형을 적용한다','이미지와 정답에 같은 변형을 적용한다','정답만 변형한다'],a:2,e:'픽셀마다 답이 있으므로 이미지가 휘면 정답도 똑같이 휘어야 합니다.'},
+ {q:'U-Net이 노이즈를 예측하는 확산 모델에 잘 맞는 이유로 가장 알맞은 것은?',o:['입력보다 작은 벡터 하나를 출력해서','입출력의 가로세로 크기가 같고, 세밀한 값과 넓은 맥락을 함께 쓸 수 있어서','U-Net이 없으면 확산 모델을 만들 수 없어서','합성곱이 텍스트를 바로 읽을 수 있어서'],a:1,e:'스킵이 칸마다의 세밀한 값을, 깊은 층이 맥락을 전달합니다. 다만 DiT처럼 트랜스포머를 쓰는 확산 모델도 있어 필수는 아닙니다.'}
+];
+(function(){var box=$('#quiz'),score=0,done=0;
+  QZ.forEach(function(it,i){var d=document.createElement('div');d.className='q';
+    d.innerHTML='<h4>Q'+(i+1)+'. '+it.q+'</h4>'+it.o.map(function(o,j){return '<label class="opt"><input type="radio" name="q'+i+'" value="'+j+'"><span>'+o+'</span></label>';}).join('')+'<div class="expl"></div>';
+    box.appendChild(d);
+    d.querySelectorAll('input').forEach(function(inp){inp.addEventListener('change',function(){
+      if(d.dataset.done)return;d.dataset.done=1;done++;
+      var j=+inp.value,ok=j===it.a;if(ok)score++;
+      d.querySelectorAll('.opt').forEach(function(l,x){if(x===it.a)l.classList.add('correct');else if(x===j)l.classList.add('wrong');});
+      var ex=d.querySelector('.expl');ex.textContent=(ok?'정답! ':'오답. ')+it.e;ex.classList.add('show');if(!ok)ex.classList.add('bad');
+      $('#quizScore').textContent=done+'문제 중 '+score+'개 정답'+(done===QZ.length?' — 끝!':'');
+    });});
+  });
+})();
+
+/* ══════ 테마·초기화 ══════ */
+function drawAll(){d1draw();d2draw();d3draw();d4draw();d5draw();d6draw();}
+var tbtn=$('#themeBtn');
+if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.setAttribute('data-theme','dark');
+function syncBtn(){tbtn.textContent=document.documentElement.getAttribute('data-theme')==='dark'?'◑ 라이트':'◐ 다크';}
+tbtn.addEventListener('click',function(){var d=document.documentElement.getAttribute('data-theme')==='dark';
+  document.documentElement.setAttribute('data-theme',d?'light':'dark');cssCache={};syncBtn();drawAll();});
+syncBtn();cssCache={};
+d3init();drawAll();
+var rz,lastW=document.documentElement.clientWidth;
+window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){
+  var w=document.documentElement.clientWidth;if(w===lastW)return;lastW=w;drawAll();},120);});
+</script>
+</body>
+</html>
